@@ -2999,10 +2999,13 @@ test("the checkout script works under dash too", { skip: !dash && "no dash on th
   assert.equal(run("~/src/none").status, 3);
 });
 
-// A git repository at `dir` with the remotes given ({ name: url }).
+// A new git repository at `dir` with the remotes given ({ name: url }), in
+// place of one an earlier test made there (the tests under sh and dash
+// share one home).
 function gitRepo(dir, remotes = {}) {
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, GIT_CONFIG_NOSYSTEM: "1" };
   const git = (...args) => assert.equal(spawnSync("git", args, { encoding: "utf8", env }).status, 0, args.join(" "));
+  rmSync(dir, { recursive: true, force: true });
   git("init", "-q", dir);
   for (const [name, url] of Object.entries(remotes)) git("-C", dir, "remote", "add", name, url);
 }
