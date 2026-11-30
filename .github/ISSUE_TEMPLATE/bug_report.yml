@@ -1,0 +1,78 @@
+name: Bug report
+description: Report a bug in the lasso mod
+title: "bug: "
+labels: ["bug"]
+assignees: ["danielcopper"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Required fields are the minimum for triage. Optional fields make things significantly easier to act on — please fill what you can, but **don't skip the report just because you can't fill everything**.
+
+        Leave out names you would not post publicly: your organisation, projects, teams and repos. `sample-org`, `sample-user` and the like are fine stand-ins.
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: What actually happened. Include the board's message, notice or banner verbatim if any.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: lasso version
+      description: "The release you copied, or the commit of your checkout (`git rev-parse --short HEAD`). Required for triage."
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: herdr
+    attributes:
+      label: herdr version
+      description: The version of the herdr app.
+      placeholder: "0.1.18"
+    validations:
+      required: false
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Repro steps
+      description: Numbered steps that reproduce the bug from a known-good state. Even a one-line description of what you were doing helps.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen. Skip if it's obvious from "What happened".
+    validations:
+      required: false
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: Source
+      description: Where the view that misbehaves reads from.
+      options:
+        - GitHub
+        - Azure DevOps
+        - Both, or neither
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt
+      description: The board's lines in herdr's log around the problem (they start with `board:`), verbatim.
+      render: text
+    validations:
+      required: false

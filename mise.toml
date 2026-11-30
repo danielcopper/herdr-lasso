@@ -1,0 +1,43 @@
+[tools]
+node = "24.16.0"
+deno = "2.8" # minor pin — deno fmt is a formatter; a version jump can reformat Markdown
+"aqua:gitleaks/gitleaks" = "8.30.1"
+
+[tasks.setup]
+description = "Install the tools mise.toml pins, and point git at the repository's hooks"
+run = ["mise install", "git config core.hooksPath .githooks"]
+
+[tasks.build]
+description = "Build mods/lasso/main.js from src/"
+run = "node build.mjs"
+
+[tasks."build:check"]
+description = "Build, and fail where mods/lasso/main.js differs from the committed one"
+run = ["node build.mjs", "git diff --exit-code -- mods/lasso/main.js"]
+
+[tasks.test]
+description = "Run the tests, against mods/lasso/main.js and against src/main.js"
+run = "bash scripts/test.sh"
+
+[tasks.lint]
+description = "Check the Markdown formatting"
+run = "deno fmt --check"
+
+[tasks.secrets]
+description = "Scan the history for secrets"
+run = "gitleaks git --redact --no-banner"
+
+[tasks.check-private]
+description = "Fail where the repository names a value of ~/.config/herdr-app/lasso/settings.json, or an unpushed commit or a local tag carries an e-mail address that is no GitHub noreply one"
+run = "node scripts/check-private.mjs"
+
+[tasks.gate]
+description = "Run every check in ci.yml, one after the other"
+# One task per job in ci.yml (secrets: gitleaks), one after the other:
+# build:check writes mods/lasso/main.js, which test reads.
+run = [
+  { task = "build:check" },
+  { task = "test" },
+  { task = "lint" },
+  { task = "secrets" },
+]

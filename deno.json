@@ -1,0 +1,13 @@
+{
+  "fmt": {
+    "include": ["**/*.md"],
+    "exclude": [
+      "CHANGELOG.md",
+      "build/",
+      ".claude/worktrees/",
+      ".worktrees/"
+    ],
+    "proseWrap": "always",
+    "lineWidth": 120
+  }
+}

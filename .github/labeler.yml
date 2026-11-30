@@ -1,0 +1,26 @@
+# Every label listed here must exist in the repository (`gh label list`).
+
+area:mod:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/**'
+          - 'mods/**'
+          - 'build.mjs'
+
+area:tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'tests/**'
+
+area:ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
+          - '.githooks/**'
+          - 'scripts/**'
+          - 'mise.toml'
+
+area:docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*.md'
