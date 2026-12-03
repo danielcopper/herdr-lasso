@@ -331,6 +331,32 @@ function cli(repo, home, ...args) {
   return [r.status, r.stdout, r.stderr];
 }
 
+test("check-private reads no file or blob git would call binary (a NUL byte in its first 8000 bytes) and names it in its summary; a text file with the value, and a file whose first NUL comes later, are still read", () => {
+  const png = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "latin1"), Buffer.from("\0sample-user\0", "latin1")]);
+  const late = Buffer.concat([Buffer.alloc(8000, "x"), Buffer.from("\0\nsample-user\n")]);
+  const { dir, git, put } = repoWith({ "a.md": "the board of sample-user\n", "late.bin": late, "poster.png": png });
+  const home = scratch();
+  cleaned(home, () =>
+    cleaned(dir, () => {
+      git("commit", "-q", "-m", "docs: x");
+      put("poster.png", Buffer.concat([png, Buffer.from("!")]));
+      assert.deepEqual(findNames(dir, ["sample-user"]), {
+        files: ["a.md", "late.bin", "poster.png"],
+        hits: ["a.md:1: sample-user", "late.bin:2: sample-user"],
+        binaries: ["poster.png", "index: poster.png"],
+      });
+      put("a.md", "the board\n");
+      put("late.bin", "x\n");
+      git("add", "a.md", "late.bin");
+      git("commit", "-q", "--amend", "-m", "docs: x");
+      const settings = join(home, "settings.json");
+      writeFileSync(settings, JSON.stringify(SETTINGS));
+      const [status, out] = cli(dir, home, settings);
+      assert.equal(status, 0);
+      assert.match(out, new RegExp(`^check-private: 3 files, .* name none of the \\d+ values of .*settings\\.json; not read as text, being binary: poster\\.png, index: poster\\.png$`, "m"));
+    }));
+});
+
 test("check-private's command fails where a file names a value, naming file and line, passes where only the code owner is named, refuses a settings file it was given that is not there, and without the default one checks the e-mail addresses alone", () => {
   const home = scratch();
   const { dir, put } = repoWith({ ".github/CODEOWNERS": "* @repo-owner\n", "README.md": "by repo-owner\n" });

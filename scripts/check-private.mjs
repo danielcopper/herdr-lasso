@@ -169,18 +169,24 @@ function isFile(path) {
   }
 }
 
+// git's own test for a binary file: a NUL byte in its first 8000 bytes.
+const isBinary = (bytes) => bytes.subarray(0, 8000).includes(0);
+
 // Each line, and each local branch or tag name, that names one of `names`
 // (in any of its forms, in any case and not as part of a longer word):
-// { files, hits: ["[<where>: ]<file>:<line>: <name>", "<ref>: <name>"] },
-// `files` the ones in the worktree that git tracks or would track.
+// { files, hits: ["[<where>: ]<file>:<line>: <name>", "<ref>: <name>"],
+// binaries: ["[<where>: ]<file>"] }, `files` the ones in the worktree that
+// git tracks or would track, `binaries` the files and blobs not read as text.
 export function findNames(repo, names) {
   const patterns = names.flatMap((name) => forms(name).map((f) => ({ name, re: new RegExp(`(?<![A-Za-z0-9])${escape(f)}(?![A-Za-z0-9])`, "i") })));
   const hits = [];
+  const binaries = [];
   const scan = (label, content) =>
     content.toString("utf8").split("\n").forEach((line, i) => {
       const named = new Set(patterns.filter(({ re }) => re.test(line)).map(({ name }) => name));
       for (const name of named) hits.push(`${label}:${i + 1}: ${name}`);
     });
+  const scanFile = (label, bytes) => (isBinary(bytes) ? binaries.push(label) : scan(label, bytes));
   const seen = new Set();
   const files = gitText(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     .split("\0")
@@ -189,7 +195,7 @@ export function findNames(repo, names) {
   for (const f of files) {
     const bytes = readFileSync(join(repo, f));
     seen.add(blobId(bytes));
-    scan(f, bytes);
+    scanFile(f, bytes);
   }
   const later = [];
   for (const entry of gitText(repo, ["ls-files", "-s", "-z"]).split("\0").filter(Boolean)) {
@@ -212,14 +218,14 @@ export function findNames(repo, names) {
     wanted.push(blob);
   }
   const read = objects(repo, wanted.map(({ id }) => id));
-  for (const { id, where, path } of wanted) scan(`${where}: ${path}`, read.get(id));
+  for (const { id, where, path } of wanted) scanFile(`${where}: ${path}`, read.get(id));
   for (const commit of commits) scan(`${commit.slice(0, 12)}: message`, git(repo, ["log", "-1", "--format=%B", commit]));
   for (const { name, message } of annotatedTags(repo)) scan(`${name}: message`, message);
   for (const { name } of localRefs(repo)) {
     const named = new Set(patterns.filter(({ re }) => re.test(name)).map((p) => p.name));
     for (const value of named) hits.push(`${name}: ${value}`);
   }
-  return { files, hits };
+  return { files, hits, binaries };
 }
 
 const DIGIT = /[0-9]/;
@@ -342,9 +348,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const read = settingsNames(readFileSync(file, "utf8"), file, codeOwners(repo));
     if (read.error) fail(read.error);
     else {
-      const { files, hits } = findNames(repo, read.names);
+      const { files, hits, binaries } = findNames(repo, read.names);
       if (hits.length) fail(`${hits.length} line(s) or name(s) name a value of ${file}:`, hits);
-      else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}`);
+      else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}${binaries.length ? `; not read as text, being binary: ${binaries.join(", ")}` : ""}`);
     }
   }
   const mails = foreignEmails(repo);

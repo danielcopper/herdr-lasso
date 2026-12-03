@@ -810,7 +810,8 @@ cd ~/Repos/herdr-mods && mise run setup
   `team:`, `author:` …), the Azure organisation, a project or team, a repo folder (not one of a single part below the
   home, such as `~/Repos`), a repo or its checkout, a machine. It looks in the files git tracks or would track, the
   index, every commit no remote has (its files and message), every local annotated tag's message, and the names of the
-  local branches and tags, each value also URL-encoded and with `+` for a space. The repository's own owner, a bare
+  local branches and tags, each value also URL-encoded and with `+` for a space. A file or blob git would call binary (a
+  NUL byte in its first 8000 bytes) it does not read, and names it in its summary. The repository's own owner, a bare
   handle in `.github/CODEOWNERS`, is left out. It reads the file as the board does, and refuses one the board finds a
   problem in. Without the settings file too, it fails where a commit no remote has, by its author or committer, or a
   local annotated tag, by its tagger, carries an e-mail address that is no GitHub noreply address
