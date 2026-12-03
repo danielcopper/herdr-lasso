@@ -331,29 +331,38 @@ function cli(repo, home, ...args) {
   return [r.status, r.stdout, r.stderr];
 }
 
-test("check-private reads no file or blob git would call binary (a NUL byte in its first 8000 bytes) and names it in its summary; a text file with the value, and a file whose first NUL comes later, are still read", () => {
-  const png = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "latin1"), Buffer.from("\0sample-user\0", "latin1")]);
-  const late = Buffer.concat([Buffer.alloc(8000, "x"), Buffer.from("\0\nsample-user\n")]);
-  const { dir, git, put } = repoWith({ "a.md": "the board of sample-user\n", "late.bin": late, "poster.png": png });
+test("check-private reads a file or blob git diff would call binary (a NUL byte in its first 8000 bytes) as its runs of 6 or more printable characters, ASCII or UTF-8, and finds a value there only as a whole word, by file and byte; a text file is read by line", () => {
+  const latin = (s) => Buffer.from(s, "latin1");
+  const png = Buffer.concat([latin("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10\b\x06\0\0\0"), latin("\0\0\0\x22tEXt"), latin("Comment\0made by sample-user"), latin("\x01\x02\0"), Buffer.from("Müller"), latin("\0sample-users\0sbox\0at sbox\x03")]);
+  const notes = latin("a\0b\nthe board of sample-user\n");
+  const edge = Buffer.concat([Buffer.alloc(7999, "x"), latin("\0\nsample-user\n")]);
+  const late = Buffer.concat([Buffer.alloc(8000, "x"), latin("\0\nsample-user\n")]);
+  const { dir } = repoWith({ "a.md": "the board of sample-user\n", "edge.bin": edge, "late.bin": late, "notes.md": notes, "poster.png": png });
+  cleaned(dir, () => {
+    const at = (bytes, text) => bytes.indexOf(Buffer.from(text));
+    assert.deepEqual(findNames(dir, ["sample-user", "Müller", "sbox"]).hits, [
+      "a.md:1: sample-user",
+      `edge.bin@${at(edge, "sample-user")}: sample-user`,
+      "late.bin:2: sample-user",
+      `notes.md@${at(notes, "the board")}: sample-user`,
+      `poster.png@${at(png, "made by")}: sample-user`,
+      `poster.png@${at(png, "Müller")}: Müller`,
+      `poster.png@${at(png, "at sbox")}: sbox`,
+    ]);
+  });
+});
+
+test("check-private's command names a value in a binary file by file and byte", () => {
+  const png = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\x1ftEXt", "latin1"), Buffer.from("Comment\0for Example Project\0")]);
   const home = scratch();
+  const { dir } = repoWith({ "poster.png": png });
   cleaned(home, () =>
     cleaned(dir, () => {
-      git("commit", "-q", "-m", "docs: x");
-      put("poster.png", Buffer.concat([png, Buffer.from("!")]));
-      assert.deepEqual(findNames(dir, ["sample-user"]), {
-        files: ["a.md", "late.bin", "poster.png"],
-        hits: ["a.md:1: sample-user", "late.bin:2: sample-user"],
-        binaries: ["poster.png", "index: poster.png"],
-      });
-      put("a.md", "the board\n");
-      put("late.bin", "x\n");
-      git("add", "a.md", "late.bin");
-      git("commit", "-q", "--amend", "-m", "docs: x");
       const settings = join(home, "settings.json");
       writeFileSync(settings, JSON.stringify(SETTINGS));
-      const [status, out] = cli(dir, home, settings);
-      assert.equal(status, 0);
-      assert.match(out, new RegExp(`^check-private: 3 files, .* name none of the \\d+ values of .*settings\\.json; not read as text, being binary: poster\\.png, index: poster\\.png$`, "m"));
+      const [status, , output] = cli(dir, home, settings);
+      assert.equal(status, 1);
+      assert.match(output, new RegExp(`^ {2}poster\\.png@${png.indexOf(Buffer.from("for Example"))}: Example Project$`, "m"));
     }));
 });
 

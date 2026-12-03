@@ -169,24 +169,63 @@ function isFile(path) {
   }
 }
 
-// git's own test for a binary file: a NUL byte in its first 8000 bytes.
+// git diff's test for a binary file without a diff attribute: a NUL byte in its first 8000 bytes.
 const isBinary = (bytes) => bytes.subarray(0, 8000).includes(0);
 
-// Each line, and each local branch or tag name, that names one of `names`
-// (in any of its forms, in any case and not as part of a longer word):
-// { files, hits: ["[<where>: ]<file>:<line>: <name>", "<ref>: <name>"],
-// binaries: ["[<where>: ]<file>"] }, `files` the ones in the worktree that
-// git tracks or would track, `binaries` the files and blobs not read as text.
+const RUN_MIN = 6;
+const printableAscii = (b) => b === 9 || (b >= 0x20 && b <= 0x7e);
+
+// The byte length of a UTF-8 character at `i` that is no control, else 0.
+function utf8Char(bytes, i) {
+  const b = bytes[i];
+  const n = b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 0;
+  if (!n || i + n > bytes.length) return 0;
+  const slice = bytes.subarray(i, i + n);
+  const ch = slice.toString("utf8");
+  const code = ch.codePointAt(0);
+  return !ch.includes("\u{fffd}") && Buffer.from(ch).equals(slice) && !(code >= 0x80 && code <= 0x9f) ? n : 0;
+}
+
+// The runs of RUN_MIN or more printable characters in `bytes`, as `strings`
+// finds them: [{ at (its first byte), text }].
+function textRuns(bytes) {
+  const runs = [];
+  let start = 0;
+  let chars = 0;
+  const end = (i) => {
+    if (chars >= RUN_MIN) runs.push({ at: start, text: bytes.subarray(start, i).toString("utf8") });
+    chars = 0;
+  };
+  for (let i = 0; i < bytes.length;) {
+    const n = printableAscii(bytes[i]) ? 1 : utf8Char(bytes, i);
+    if (!n) {
+      end(i);
+      i++;
+      continue;
+    }
+    if (!chars) start = i;
+    chars++;
+    i += n;
+  }
+  end(bytes.length);
+  return runs;
+}
+
 export function findNames(repo, names) {
   const patterns = names.flatMap((name) => forms(name).map((f) => ({ name, re: new RegExp(`(?<![A-Za-z0-9])${escape(f)}(?![A-Za-z0-9])`, "i") })));
   const hits = [];
-  const binaries = [];
   const scan = (label, content) =>
     content.toString("utf8").split("\n").forEach((line, i) => {
       const named = new Set(patterns.filter(({ re }) => re.test(line)).map(({ name }) => name));
       for (const name of named) hits.push(`${label}:${i + 1}: ${name}`);
     });
-  const scanFile = (label, bytes) => (isBinary(bytes) ? binaries.push(label) : scan(label, bytes));
+  const scanBinary = (label, bytes) => {
+    for (const { at, text } of textRuns(bytes)) {
+      const named = new Set(patterns.filter(({ re }) => re.test(text)).map(({ name }) => name));
+      for (const name of named) hits.push(`${label}@${at}: ${name}`);
+    }
+  };
+  const scanFile = (label, bytes) => (isBinary(bytes) ? scanBinary : scan)(label, bytes);
   const seen = new Set();
   const files = gitText(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     .split("\0")
@@ -225,7 +264,7 @@ export function findNames(repo, names) {
     const named = new Set(patterns.filter(({ re }) => re.test(name)).map((p) => p.name));
     for (const value of named) hits.push(`${name}: ${value}`);
   }
-  return { files, hits, binaries };
+  return { files, hits };
 }
 
 const DIGIT = /[0-9]/;
@@ -348,9 +387,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const read = settingsNames(readFileSync(file, "utf8"), file, codeOwners(repo));
     if (read.error) fail(read.error);
     else {
-      const { files, hits, binaries } = findNames(repo, read.names);
+      const { files, hits } = findNames(repo, read.names);
       if (hits.length) fail(`${hits.length} line(s) or name(s) name a value of ${file}:`, hits);
-      else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}${binaries.length ? `; not read as text, being binary: ${binaries.join(", ")}` : ""}`);
+      else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}`);
     }
   }
   const mails = foreignEmails(repo);
