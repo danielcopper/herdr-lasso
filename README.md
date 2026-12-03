@@ -799,6 +799,9 @@ cd ~/Repos/herdr-mods && mise run setup
   `node --test tests/lasso/lasso.test.mjs` from the repo runs one file. lasso's tests check the board's data functions
   and its key paths through a fake herdr, against sample answers of gh, GitHub and az; the test file's header says which
   answers are recorded, which built by hand and which written from the documentation.
+- **Coverage** `mise run coverage` (`scripts/coverage.sh`): runs the repository's tests and each mod's against its
+  `src/<name>/main.js` once more, without the permission model, under which node collects no coverage, and writes
+  `coverage/lcov.info`. CI's `sonarcloud` job hands it to SonarQube Cloud, whose quality gate checks each PR.
 - **Lint** `mise run lint`: the Markdown formatting (`deno fmt --check`).
 - **Gate** `mise run gate`: what CI runs, one after the other: the build check, the tests, the Markdown check and
   gitleaks over the history.

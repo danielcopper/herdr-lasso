@@ -34,7 +34,8 @@ opened by `> [!NOTE]` / `> Added by the maintainer.`
 - **Setup** `mise run setup` (the tools `mise.toml` pins, and `core.hooksPath .githooks`) · **Build** `mise run build`
   (`node build.mjs`: every mod) · **Tests** `mise run test` (`scripts/test.sh`: node's test runner under its permission
   model, the repository's tests, then each mod's against its `mods/<name>/main.js` and again against its
-  `src/<name>/main.js`) · **Lint** `mise run lint` (the Markdown format, deno's `fmt --check`) · **Private names**
+  `src/<name>/main.js`) · **Coverage** `mise run coverage` (`scripts/coverage.sh`: `coverage/lcov.info` for SonarQube
+  Cloud) · **Lint** `mise run lint` (the Markdown format, deno's `fmt --check`) · **Private names**
   `mise run check-private`.
 - **Layout**: README, "Develop". lasso's: `src/lasso/` (`main.js` the entry and the Board class; `config.js` and
   `settings.js` the settings file; `contexts.js` the top bar; `kinds/` what each view kind holds; `sources/` GitHub and
