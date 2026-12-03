@@ -173,6 +173,8 @@ function isFile(path) {
 const isBinary = (bytes) => bytes.subarray(0, 8000).includes(0);
 
 const RUN_MIN = 6;
+// Shorter forms match binary data by chance; the maintainer checks each image by eye.
+const BINARY_FORM_MIN = 4;
 const printableAscii = (b) => b === 9 || (b >= 0x20 && b <= 0x7e);
 
 // The byte length of a UTF-8 character at `i` that is no control, else 0.
@@ -186,8 +188,6 @@ function utf8Char(bytes, i) {
   return !ch.includes("\u{fffd}") && Buffer.from(ch).equals(slice) && !(code >= 0x80 && code <= 0x9f) ? n : 0;
 }
 
-// The runs of RUN_MIN or more printable characters in `bytes`, as `strings`
-// finds them: [{ at (its first byte), text }].
 function textRuns(bytes) {
   const runs = [];
   let start = 0;
@@ -213,6 +213,10 @@ function textRuns(bytes) {
 
 export function findNames(repo, names) {
   const patterns = names.flatMap((name) => forms(name).map((f) => ({ name, re: new RegExp(`(?<![A-Za-z0-9])${escape(f)}(?![A-Za-z0-9])`, "i") })));
+  // In a binary a value may end where binary data starts (a PNG tEXt chunk's CRC), so only its start is bounded.
+  const binaryPatterns = names.flatMap((name) =>
+    forms(name).filter((f) => [...f].length >= BINARY_FORM_MIN).map((f) => ({ name, re: new RegExp(`(?<![A-Za-z0-9])${escape(f)}`, "i") }))
+  );
   const hits = [];
   const scan = (label, content) =>
     content.toString("utf8").split("\n").forEach((line, i) => {
@@ -221,7 +225,7 @@ export function findNames(repo, names) {
     });
   const scanBinary = (label, bytes) => {
     for (const { at, text } of textRuns(bytes)) {
-      const named = new Set(patterns.filter(({ re }) => re.test(text)).map(({ name }) => name));
+      const named = new Set(binaryPatterns.filter(({ re }) => re.test(text)).map(({ name }) => name));
       for (const name of named) hits.push(`${label}@${at}: ${name}`);
     }
   };
@@ -388,7 +392,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (read.error) fail(read.error);
     else {
       const { files, hits } = findNames(repo, read.names);
-      if (hits.length) fail(`${hits.length} line(s) or name(s) name a value of ${file}:`, hits);
+      if (hits.length) fail(`${hits.length} place(s) name a value of ${file}:`, hits);
       else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}`);
     }
   }

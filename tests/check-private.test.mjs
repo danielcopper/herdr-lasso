@@ -331,24 +331,66 @@ function cli(repo, home, ...args) {
   return [r.status, r.stdout, r.stderr];
 }
 
-test("check-private reads a file or blob git diff would call binary (a NUL byte in its first 8000 bytes) as its runs of 6 or more printable characters, ASCII or UTF-8, and finds a value there only as a whole word, by file and byte; a text file is read by line", () => {
+test("check-private reads a file or blob git diff would call binary (a NUL byte in its first 8000 bytes) as its runs of 6 or more printable characters, ASCII or UTF-8, and finds there each form of a value of 4 or more characters that has no ASCII letter or digit right before it, by file and byte; a text file is read by line, every value as a whole word", () => {
   const latin = (s) => Buffer.from(s, "latin1");
-  const png = Buffer.concat([latin("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10\b\x06\0\0\0"), latin("\0\0\0\x22tEXt"), latin("Comment\0made by sample-user"), latin("\x01\x02\0"), Buffer.from("Müller"), latin("\0sample-users\0sbox\0at sbox\x03")]);
+  const png = Buffer.concat([
+    latin("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10\b\x06\0\0\0"), latin("\0\0\0\x22tEXt"), latin("Comment\0made by sample-user"), latin("\x01\x02\0"), Buffer.from("Müller"),
+    latin("\0sample-users\0xsample-user\0 sbox\0"), Buffer.from(" Grün"), latin("\0for Sx and Sxy\0sbox\0at sbox\x03"),
+  ]);
   const notes = latin("a\0b\nthe board of sample-user\n");
   const edge = Buffer.concat([Buffer.alloc(7999, "x"), latin("\0\nsample-user\n")]);
   const late = Buffer.concat([Buffer.alloc(8000, "x"), latin("\0\nsample-user\n")]);
-  const { dir } = repoWith({ "a.md": "the board of sample-user\n", "edge.bin": edge, "late.bin": late, "notes.md": notes, "poster.png": png });
+  const { dir } = repoWith({ "a.md": "the board of sample-user\nfor Sx and Sxy\n", "edge.bin": edge, "late.bin": late, "notes.md": notes, "poster.png": png });
   cleaned(dir, () => {
     const at = (bytes, text) => bytes.indexOf(Buffer.from(text));
-    assert.deepEqual(findNames(dir, ["sample-user", "Müller", "sbox"]).hits, [
+    assert.deepEqual(findNames(dir, ["sample-user", "Müller", "sbox", "Grün", "Sx", "Sxy"]).hits, [
       "a.md:1: sample-user",
+      "a.md:2: Sx",
+      "a.md:2: Sxy",
       `edge.bin@${at(edge, "sample-user")}: sample-user`,
       "late.bin:2: sample-user",
       `notes.md@${at(notes, "the board")}: sample-user`,
       `poster.png@${at(png, "made by")}: sample-user`,
       `poster.png@${at(png, "Müller")}: Müller`,
+      `poster.png@${at(png, "sample-users")}: sample-user`,
       `poster.png@${at(png, "at sbox")}: sbox`,
     ]);
+  });
+});
+
+test("check-private finds a value that ends a PNG's tEXt chunk whatever its CRC starts with, and a value in a binary blob in the index", () => {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes) => {
+    let c = 0xffffffff;
+    for (const x of bytes) c = table[(c ^ x) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(Buffer.concat([Buffer.from(type), data])));
+    return Buffer.concat([head, Buffer.from(type), data, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0);
+  ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const png = (text) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("tEXt", Buffer.from(text, "latin1")), chunk("IEND", Buffer.alloc(0))]);
+  let n = 0;
+  while (!/[A-Za-z0-9]/.test(String.fromCharCode(crc(Buffer.from(`tEXtAuthor\0build ${n} by sample-user`, "latin1")) >>> 24))) n++;
+  const poster = png(`Author\0build ${n} by sample-user`);
+  const { dir, put } = repoWith({ "poster.png": poster });
+  cleaned(dir, () => {
+    const at = poster.indexOf(Buffer.from("build"));
+    assert.deepEqual(findNames(dir, ["sample-user"]).hits, [`poster.png@${at}: sample-user`]);
+    put("poster.png", png("Author\0build"));
+    assert.deepEqual(findNames(dir, ["sample-user"]).hits, [`index: poster.png@${at}: sample-user`]);
   });
 });
 
