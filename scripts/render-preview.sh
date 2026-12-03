@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # Usage: scripts/render-preview.sh <mod>
-#   Renders previews/<mod>/index.html to mods/<mod>/preview.png, 1600x1000,
-#   with headless Firefox: a firefox on PATH, else the flatpak org.mozilla.firefox.
 set -euo pipefail
 
 mod="${1:?usage: scripts/render-preview.sh <mod>}"
