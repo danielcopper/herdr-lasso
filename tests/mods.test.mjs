@@ -12,6 +12,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { modNames } = await import(pathToFileURL(join(repo, "build.mjs")).href);
 // The runner's permission flags reach the scripts' node processes, and with them node's --allow-child-process warning.
 const QUIET = "--disable-warning=SecurityWarning";
+const GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "s", GIT_AUTHOR_EMAIL: "s@users.noreply.github.com", GIT_COMMITTER_NAME: "s", GIT_COMMITTER_EMAIL: "s@users.noreply.github.com" };
 
 function scratch(copied, files = {}) {
   const dir = mkdtempSync(join(tmpdir(), "mods-"));
@@ -87,7 +88,7 @@ test("the pre-commit hook formats a mod's staged Markdown and leaves its changel
   const { dir } = scratch([".githooks/pre-commit", "deno.json"], { "mods/empty/CHANGELOG.md": CHANGELOG, "mods/empty/notes.md": "* one\n" });
   cleaned(home, () =>
     cleaned(dir, () => {
-      const env = { HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "s", GIT_AUTHOR_EMAIL: "s@users.noreply.github.com", GIT_COMMITTER_NAME: "s", GIT_COMMITTER_EMAIL: "s@users.noreply.github.com" };
+      const env = { HOME: home, ...GIT_ENV };
       const git = (...args) => {
         const r = runIn(dir, "git", args, env);
         assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stdout}${r.stderr}`);
@@ -135,15 +136,14 @@ test("a mod's release archive holds its mod folder as the tag has it, under the 
   const out = mkdtempSync(join(tmpdir(), "mods-out-"));
   cleaned(out, () =>
     cleaned(dir, () => {
-      const env = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "s", GIT_AUTHOR_EMAIL: "s@users.noreply.github.com", GIT_COMMITTER_NAME: "s", GIT_COMMITTER_EMAIL: "s@users.noreply.github.com" };
-      const git = (...args) => assert.equal(runIn(dir, "git", args, env).status, 0, `git ${args.join(" ")}`);
+      const git = (...args) => assert.equal(runIn(dir, "git", args, GIT_ENV).status, 0, `git ${args.join(" ")}`);
       git("init", "-q");
       git("add", "--", "mods", "src", "tests");
       git("commit", "-q", "-m", "feat: x");
       git("tag", "-a", "-m", "empty v0.1.0", "empty-v0.1.0");
       put("mods/empty/main.js", "changed after the tag\n");
       put("mods/empty/jsconfig.json", "{}\n");
-      const packed = runIn(dir, "bash", ["scripts/pack.sh", "empty-v0.1.0", out], env);
+      const packed = runIn(dir, "bash", ["scripts/pack.sh", "empty-v0.1.0", out], GIT_ENV);
       assert.equal(packed.status, 0, packed.stderr);
       assert.deepEqual(readdirSync(out).sort(), ["herdr-mods-empty-v0.1.0.tar.gz", "herdr-mods-empty-v0.1.0.tar.gz.sha256"]);
       const archive = join(out, "herdr-mods-empty-v0.1.0.tar.gz");
@@ -152,7 +152,7 @@ test("a mod's release archive holds its mod folder as the tag has it, under the 
       assert.equal(runIn(out, "tar", ["-xzOf", archive, "empty/main.js"]).stdout, "export default class Empty {}\n", "as the tag has it");
       const sum = createHash("sha256").update(readFileSync(archive)).digest("hex");
       assert.equal(readFileSync(`${archive}.sha256`, "utf8"), `${sum}  herdr-mods-empty-v0.1.0.tar.gz\n`);
-      const bad = runIn(dir, "bash", ["scripts/pack.sh", "v0.1.0", out], env);
+      const bad = runIn(dir, "bash", ["scripts/pack.sh", "v0.1.0", out], GIT_ENV);
       assert.deepEqual([bad.status, bad.stderr], [1, "pack: v0.1.0 is no <mod>-v<version> tag\n"]);
     }));
 });
