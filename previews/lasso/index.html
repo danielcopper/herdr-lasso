@@ -8,8 +8,7 @@
 @font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Variable.ttf"); font-weight: 100 800; font-display: swap; }
 * { box-sizing: border-box; margin: 0; }
 html, body { width: 1600px; height: 1000px; overflow: hidden; background: #14121d; }
-/* serif: Geist lacks ✓ and ✗, and preview.png draws them from the default serif fallback */
-body { position: relative; font-family: "Geist", serif; color: #e0def4; }
+body { position: relative; font-family: "Geist", sans-serif; color: #e0def4; }
 .app { position: absolute; overflow: hidden; font-size: 13px; line-height: 1.618; color: #e0def4; background: #1f1d2e; }
 #board { left: 0; top: 46.67px; width: 1333.33px; height: 786.67px; zoom: 1.2; }
 .veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 18, 29, 0) 28%, rgba(20, 18, 29, 0.92) 55%, #14121d 66%); }
