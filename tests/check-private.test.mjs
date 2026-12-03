@@ -363,6 +363,18 @@ test("check-private reads a file or blob git diff would call binary (a NUL byte 
   });
 });
 
+test("check-private reads a 3-byte UTF-8 character inside a binary's text run and a 4-byte one that starts it", () => {
+  const latin = (s) => Buffer.from(s, "latin1");
+  const blob = Buffer.concat([latin("\x01\0"), Buffer.from("by left→right here"), latin("\0\x02\0"), Buffer.from("😀 sample-user"), latin("\0")]);
+  const { dir } = repoWith({ "blob.bin": blob });
+  cleaned(dir, () => {
+    assert.deepEqual(findNames(dir, ["left→right", "sample-user"]).hits, [
+      `blob.bin@${blob.indexOf(Buffer.from("by left"))}: left→right`,
+      `blob.bin@${blob.indexOf(Buffer.from("😀"))}: sample-user`,
+    ]);
+  });
+});
+
 test("check-private finds a value that ends a PNG's tEXt chunk whatever its CRC starts with, and a value in a binary blob in the index", () => {
   const table = Array.from({ length: 256 }, (_, n) => {
     let c = n;
