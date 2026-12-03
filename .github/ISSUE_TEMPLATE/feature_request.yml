@@ -17,11 +17,20 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: mod
+    attributes:
+      label: Mod
+      options:
+        - lasso
+    validations:
+      required: true
+
   - type: textarea
     id: solution
     attributes:
       label: Proposed solution
-      description: How should the board behave? Sketch what you would see and press. If you have ideas, share them — if not, leave it blank.
+      description: How should the mod behave? Sketch what you would see and press. If you have ideas, share them — if not, leave it blank.
     validations:
       required: false
 
