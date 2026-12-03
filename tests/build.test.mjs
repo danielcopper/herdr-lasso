@@ -52,6 +52,18 @@ test("the build puts the entry's comment first, merges the host imports and list
   ].join("\n"));
 });
 
+test("the build drops every trailing newline of a module's body, so its section ends where its code does", () => {
+  const out = buildOf({
+    "main.js": 'import { b } from "./b.js";\n\nexport default b;\n\n\n',
+    "b.js": "export const b = 1;\n\n\n",
+  });
+  assert.equal(out, [
+    builder.bannerOf("m", false), "", "",
+    "// ==== src/m/b.js ====", "", "export const b = 1;", "",
+    "// ==== src/m/main.js ====", "", "export default b;", "",
+  ].join("\n"));
+});
+
 test("a parse check that cannot run, or fails above the first module, says so plainly", () => {
   const refused = (result, message) => assert.throws(() => builder.checkParses("export const a = 1;\n", () => result), message);
   refused({ error: new Error("spawn node ENOENT"), status: null }, /^Error: node --check did not run: spawn node ENOENT$/);
