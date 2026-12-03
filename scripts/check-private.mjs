@@ -173,8 +173,8 @@ function isFile(path) {
 const isBinary = (bytes) => bytes.subarray(0, 8000).includes(0);
 
 const RUN_MIN = 6;
-// Shorter forms match binary data by chance; the maintainer checks each image by eye.
-const BINARY_FORM_MIN = 4;
+// Shorter values match binary data by chance.
+const BINARY_VALUE_MIN = 4;
 const printableAscii = (b) => b === 9 || (b >= 0x20 && b <= 0x7e);
 
 // The byte length of a UTF-8 character at `i` that is no control, else 0.
@@ -213,10 +213,10 @@ function textRuns(bytes) {
 
 export function findNames(repo, names) {
   const patterns = names.flatMap((name) => forms(name).map((f) => ({ name, re: new RegExp(`(?<![A-Za-z0-9])${escape(f)}(?![A-Za-z0-9])`, "i") })));
-  // In a binary a value may end where binary data starts (a PNG tEXt chunk's CRC), so only its start is bounded.
-  const binaryPatterns = names.flatMap((name) =>
-    forms(name).filter((f) => [...f].length >= BINARY_FORM_MIN).map((f) => ({ name, re: new RegExp(`(?<![A-Za-z0-9])${escape(f)}`, "i") }))
-  );
+  // In a binary a value may touch a length byte or a checksum that reads as a letter or digit, so it is not bounded.
+  const binaryPatterns = names
+    .filter((name) => [...name].length >= BINARY_VALUE_MIN)
+    .flatMap((name) => forms(name).map((f) => ({ name, re: new RegExp(escape(f), "i") })));
   const hits = [];
   const scan = (label, content) =>
     content.toString("utf8").split("\n").forEach((line, i) => {
@@ -229,7 +229,12 @@ export function findNames(repo, names) {
       for (const name of named) hits.push(`${label}@${at}: ${name}`);
     }
   };
-  const scanFile = (label, bytes) => (isBinary(bytes) ? scanBinary : scan)(label, bytes);
+  let binaries = 0;
+  const scanFile = (label, bytes) => {
+    if (!isBinary(bytes)) return scan(label, bytes);
+    binaries++;
+    scanBinary(label, bytes);
+  };
   const seen = new Set();
   const files = gitText(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     .split("\0")
@@ -268,7 +273,7 @@ export function findNames(repo, names) {
     const named = new Set(patterns.filter(({ re }) => re.test(name)).map((p) => p.name));
     for (const value of named) hits.push(`${name}: ${value}`);
   }
-  return { files, hits };
+  return { files, hits, binaries };
 }
 
 const DIGIT = /[0-9]/;
@@ -391,9 +396,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const read = settingsNames(readFileSync(file, "utf8"), file, codeOwners(repo));
     if (read.error) fail(read.error);
     else {
-      const { files, hits } = findNames(repo, read.names);
+      const { files, hits, binaries } = findNames(repo, read.names);
+      const unread = binaries && read.names.some((name) => [...name].length < BINARY_VALUE_MIN);
+      const skipped = unread ? `; values under ${BINARY_VALUE_MIN} characters were not looked for in the ${binaries} binary file(s)` : "";
       if (hits.length) fail(`${hits.length} place(s) name a value of ${file}:`, hits);
-      else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}`);
+      else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}${skipped}`);
     }
   }
   const mails = foreignEmails(repo);

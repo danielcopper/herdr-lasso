@@ -810,20 +810,21 @@ cd ~/Repos/herdr-mods && mise run setup
   `team:`, `author:` …), the Azure organisation, a project or team, a repo folder (not one of a single part below the
   home, such as `~/Repos`), a repo or its checkout, a machine. It looks in the files git tracks or would track, the
   index, every commit no remote has (its files and message), every local annotated tag's message, and the names of the
-  local branches and tags, each value also URL-encoded and with `+` for a space, never as part of a longer word. It
-  names a hit in a file by file and line (`README.md:12`, `index: README.md:12` or `<commit>: README.md:12` for one in
-  the index or a commit), in a commit's or tag's message by the commit or tag and the line (`<commit>: message:3`), and
-  in a branch's or tag's name by that name. In a file or blob git diff would call binary (a NUL byte in its first 8000
-  bytes) it reads only the runs of 6 or more printable characters, ASCII or UTF-8, as `strings` does, and looks there
-  only for the forms of a value of 4 or more characters, each where no ASCII letter or digit stands right before it,
-  whatever follows it (a PNG text chunk's checksum may); it names such a hit by file and the byte its run starts at
-  (`preview.png@37`). The repository's own owner, a bare handle in `.github/CODEOWNERS`, is left out. It reads the file
-  as the board does, and refuses one the board finds a problem in. Without the settings file too, it fails where a
-  commit no remote has, by its author or committer, or a local annotated tag, by its tagger, carries an e-mail address
-  that is no GitHub noreply address (`…@users.noreply.github.com`). The pre-push hook runs it before every push; CI has
-  no settings file and does not run it. Test data uses sample names (`sample-user`, `sample-org`, `Example Project`);
-  the exceptions are the maintainer's public repos `tender` and `atlas`, and public URLs (`rommapp/romm`,
-  `libretro/ps2`) in the tests that parse remotes.
+  local branches and tags, each value also URL-encoded and with `+` for a space; in a file git diff would call text, a
+  message or a name never as part of a longer word. It names a hit in a file by file and line (`README.md:12`,
+  `index: README.md:12` or `<commit>: README.md:12` for one in the index or a commit), in a commit's or tag's message by
+  the commit or tag and the line (`<commit>: message:3`), and in a branch's or tag's name by that name. In a file or
+  blob git diff would call binary (a NUL byte in its first 8000 bytes) it reads only the runs of 6 or more printable
+  characters, ASCII or UTF-8, as `strings` does, and looks there only for the forms of a value of 4 or more characters,
+  in any case and wherever they stand, also inside a longer word; it names such a hit by file and the byte its run
+  starts at (`preview.png@37`), and where a value has fewer than 4 characters, the line that reports no hit says it was
+  not looked for in the binary files. The repository's own owner, a bare handle in `.github/CODEOWNERS`, is left out. It
+  reads the file as the board does, and refuses one the board finds a problem in. Without the settings file too, it
+  fails where a commit no remote has, by its author or committer, or a local annotated tag, by its tagger, carries an
+  e-mail address that is no GitHub noreply address (`…@users.noreply.github.com`). The pre-push hook runs it before
+  every push; CI has no settings file and does not run it. Test data uses sample names (`sample-user`, `sample-org`,
+  `Example Project`); the exceptions are the maintainer's public repos `tender` and `atlas`, and public URLs
+  (`rommapp/romm`, `libretro/ps2`) in the tests that parse remotes.
 
 herdr may not see a change made in the checkout behind the link (it does not for a linked file): where the board keeps
 the old version after a build, `touch -h ~/.config/herdr-app/mods/lasso` or restart herdr.
