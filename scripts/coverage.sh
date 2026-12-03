@@ -24,6 +24,6 @@ if ((${#own[@]})); then
 fi
 for dir in mods/*/; do
   name="$(basename "$dir")"
-  MOD_MAIN="src/$name/main.js" run "coverage/$name.lcov" --test-coverage-include="src/$name/**" --test tests/"$name"/*.test.mjs
+  MOD_MAIN="src/$name/main.js" run "coverage/$name.lcov" --test-coverage-include="src/$name/**" --test-coverage-include='lib/**' --test tests/"$name"/*.test.mjs
 done
 cat coverage/*.lcov >coverage/lcov.info
