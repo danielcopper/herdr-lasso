@@ -1,8 +1,9 @@
-// Tests for the lasso mod (mods/lasso/main.js, built from its modules in
-// src/ by build.mjs): the build, the mod's data functions, and a few UI
-// paths driven through the Board class with a fake herdr. They import the
-// built main.js, the file herdr loads. Run with `mise run test` (README,
-// "Develop"), or from the repo root with `node --test tests/lasso.test.mjs`.
+// Tests for the lasso mod (mod/main.js, built from its modules in src/ by
+// the repository's build.mjs): that main.js is its build, the mod's data
+// functions, and a few UI paths driven through the Board class with a fake
+// herdr. They import the built main.js, the file herdr loads. Run with
+// `mise run test` (README, "Develop"), or from the repo root with
+// `node --test mods/lasso/tests/lasso.test.mjs`.
 //
 // The mod imports "gpui-kit", "gpui-base" and "herdr", which only herdr
 // provides. A resolve/load hook hands node a stand-in for each that exports
@@ -10,7 +11,7 @@
 // function (with `.new` and any other member) that calls the fake host a test
 // puts in globalThis.__boardHost, and throws when there is none. HOME points
 // at an empty temporary folder before the mod is imported (removed after the
-// run). LASSO_MAIN points the tests at another copy of main.js (to see a test
+// run). MOD_MAIN points the tests at another copy of main.js (to see a test
 // fail against a broken one, or to run them against src/main.js).
 //
 // Fixtures in lasso-fixtures/:
@@ -160,9 +161,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { deserialize, serialize } from "node:v8";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const repo = resolve(here, "..");
-const modDir = join(repo, "mods/lasso");
-const mainPath = process.env.LASSO_MAIN ? resolve(process.env.LASSO_MAIN) : join(modDir, "main.js");
+const modRoot = resolve(here, "..");
+const repo = resolve(modRoot, "../..");
+const modDir = join(modRoot, "mod");
+const mainPath = process.env.MOD_MAIN ? resolve(process.env.MOD_MAIN) : join(modDir, "main.js");
 const STUBBED = new Set(["gpui-kit", "gpui-base", "herdr"]);
 const realHome = process.env.HOME;
 const tempHome = mkdtempSync(join(tmpdir(), "lasso-home-"));
@@ -409,11 +411,11 @@ const notRun = (program) => new Error(`cannot run ${program}: No such file or di
 const stopped = (program, s = 30, on = null) => new Error(`${program} took longer than ${s} s${on ? ` on ${on}` : ""} and was stopped`);
 const notThere = (program) => new Error(`cannot start ${program}: program not found`);
 
-// mise run test sets LASSO_TEST_PERMISSION; then node must run under its
+// mise run test sets TEST_PERMISSION; then node must run under its
 // permission model, and this test fails rather than skips.
-const underTask = Boolean(process.env.LASSO_TEST_PERMISSION);
+const underTask = Boolean(process.env.TEST_PERMISSION);
 test("under mise run test nothing of the real home outside the repo can be read, and nothing in the repo written", { skip: !underTask && !process.permission && "node runs without --permission" }, () => {
-  assert.ok(process.permission, "LASSO_TEST_PERMISSION is set but node runs without --permission");
+  assert.ok(process.permission, "TEST_PERMISSION is set but node runs without --permission");
   assert.equal(process.permission.has("fs.read", join(realHome, ".bashrc")), false);
   assert.equal(process.permission.has("fs.write", realHome), false);
   assert.equal(process.permission.has("fs.write", repo), false, "the repo is read-only");
@@ -438,100 +440,15 @@ const builder = await import(pathToFileURL(join(repo, "build.mjs")).href);
 
 test("main.js is what build.mjs builds from src/", () => {
   const shipped = readFileSync(join(modDir, "main.js"), "utf8");
-  const fresh = builder.build();
+  const fresh = builder.build("lasso", repo);
   const a = shipped.split("\n"), b = fresh.split("\n");
   const at = a.findIndex((line, i) => line !== b[i]);
   assert.ok(shipped === fresh, `main.js differs from a fresh build at line ${(at < 0 ? a.length : at) + 1}: node ${join(repo, "build.mjs")}`);
 });
 
 test("src/main.js exports what main.js does", async () => {
-  const fromSource = await import(pathToFileURL(join(repo, "src/main.js")).href);
+  const fromSource = await import(pathToFileURL(join(modRoot, "src/main.js")).href);
   assert.deepEqual(Object.keys(fromSource).sort(), Object.keys(board).sort());
-});
-
-// A src/ folder in the temporary folder with the given modules (name → text).
-function sourceTree(files) {
-  const dir = mkdtempSync(join(tmpdir(), "board-src-"));
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
-  return dir;
-}
-const buildOf = (files) => {
-  const dir = sourceTree(files);
-  try {
-    return builder.build(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
-
-test("the build puts the entry's comment first, merges the host imports and lists each module after those it imports", () => {
-  const out = buildOf({
-    "main.js": '// The board.\n\nimport { div } from "gpui-kit";\nimport { a } from "./x/a.js";\nimport { b } from "./b.js";\nexport * from "./b.js";\n\nexport default class Board {}\n',
-    "x/a.js": '// Module a.\n\nimport { exec } from "herdr";\nimport { b } from "../b.js";\n\nexport const a = () => b + exec;\n',
-    "b.js": 'import { div, View } from "gpui-kit";\nimport { run } from "herdr";\n\nexport const b = 1;\n',
-  });
-  assert.equal(out, [
-    builder.BANNER, "", "// The board.", "",
-    'import { View, div } from "gpui-kit";', 'import { exec, run } from "herdr";', "",
-    "// ==== src/b.js ====", "", "export const b = 1;", "",
-    "// ==== src/x/a.js ====", "", "// Module a.", "", "export const a = () => b + exec;", "",
-    "// ==== src/main.js ====", "", "export default class Board {}", "",
-  ].join("\n"));
-});
-
-test("a parse check that cannot run, or fails above the first module, says so plainly", () => {
-  const refused = (result, message) => assert.throws(() => builder.checkParses("export const a = 1;\n", () => result), message);
-  refused({ error: new Error("spawn node ENOENT"), status: null }, /^Error: node --check did not run: spawn node ENOENT$/);
-  refused({ signal: "SIGKILL", status: null }, /node --check did not run: stopped by SIGKILL$/);
-  refused({ status: null }, /node --check did not run: no exit status$/);
-  refused({ status: 1, stderr: "something odd" }, /^Error: node --check failed without naming a line: exit 1$/);
-  assert.throws(() => buildOf({ "main.js": '// Entry.\n\nimport { class } from "herdr";\n\nexport default class Board {}\n' }), /main\.js header \(main\.js line \d+\): SyntaxError/);
-});
-
-test("the build refuses what main.js cannot hold: other import forms, imports below the top, names not exported, cycles, export * or default outside the entry", () => {
-  const entry = (body) => ({ "main.js": `// Entry.\n\n${body}\nexport default class Board {}\n` });
-  const refused = (files, message) => assert.throws(() => buildOf(files), message);
-  refused({ ...entry('import { a as b } from "./a.js";'), "a.js": "export const a = 1;\n" }, /plain names only/);
-  refused(entry('import x from "./a.js";'), /in the forms build\.mjs names/);
-  refused(entry('import { a } from "node:fs";'), /only modules in src\/ and gpui-kit, gpui-base, herdr/);
-  refused(entry('import { a } from "./a";'), /name the file with its \.js/);
-  refused(entry('import { a } from "../a.js";'), /leaves src\//);
-  refused(entry('import { a } from "./missing.js";'), /src\/missing\.js: not readable/);
-  refused({ ...entry('import { a } from "./a.js";'), "a.js": "export const b = 1;\n" }, /src\/a\.js does not export a/);
-  refused({ ...entry('import { a } from "./a.js";'), "a.js": 'import { b } from "./b.js";\nexport const a = 1;\n', "b.js": 'import { a } from "./a.js";\nexport const b = 1;\n' },
-    /import cycle: src\/a\.js → src\/b\.js → src\/a\.js/);
-  refused({ ...entry('import { a } from "./a.js";'), "a.js": 'export const a = 1;\nimport { b } from "./b.js";\n' }, /imports belong at the top/);
-  refused({ ...entry('import { a } from "./a.js";'), "a.js": 'export * from "./b.js";\nexport const a = 1;\n', "b.js": "export const b = 1;\n" }, /export \* only in the entry/);
-  refused({ ...entry('import { a } from "./a.js";'), "a.js": "export const a = 1;\nexport default 2;\n" }, /export default only in the entry/);
-  refused({ "main.js": "export default class Board {}\r\n" }, /CRLF/);
-  refused({ ...entry('import { a } from "./a.js";\nimport { b } from "./b.js";'), "a.js": "export const a = 1;\nconst same = 1;\n", "b.js": "export const b = 1;\nconst same = 2;\n" },
-    /src\/b\.js \(main\.js line \d+\): SyntaxError: Identifier 'same' has already been declared$/);
-  refused({ ...entry('import { a } from "./a.js";'), "a.js": "export const a = 1;\nfunction (((\n" }, /src\/a\.js \(main\.js line \d+\): SyntaxError/);
-  refused({ ...entry('import { a } from "./a.js";'), "a.js": "export const a = 1;\n", "x/unused.js": "export const u = 1;\n" },
-    /src\/x\/unused\.js: no module imports it/);
-});
-
-test("the build script writes main.js only when the build succeeds", () => {
-  const dir = mkdtempSync(join(tmpdir(), "board-build-"));
-  try {
-    writeFileSync(join(dir, "build.mjs"), readFileSync(join(repo, "build.mjs")));
-    mkdirSync(join(dir, "src"));
-    mkdirSync(join(dir, "mods/lasso"), { recursive: true });
-    writeFileSync(join(dir, "src/main.js"), "export default class Board {}\nconst x = 1;\nconst x = 2;\n");
-    const failed = spawnSync(process.execPath, [join(dir, "build.mjs")], { encoding: "utf8" });
-    assert.equal(failed.status, 1);
-    assert.match(failed.stderr, /build\.mjs: src\/main\.js \(main\.js line \d+\): SyntaxError: Identifier 'x' has already been declared/);
-    assert.throws(() => readFileSync(join(dir, "mods/lasso/main.js")), { code: "ENOENT" }, "nothing written");
-    writeFileSync(join(dir, "src/main.js"), "export default class Board {}\n");
-    const built = spawnSync(process.execPath, [join(dir, "build.mjs")], { encoding: "utf8" });
-    assert.equal(built.status, 0, built.stderr);
-    assert.match(readFileSync(join(dir, "mods/lasso/main.js"), "utf8"), /^\/\/ Built from src\//);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 // ---- What the settings file holds ----
@@ -7302,7 +7219,7 @@ test("every view gets its own default fields; the Board imports no shape module 
   assert.notEqual(a.hide, b2.hide);
   const team = azureTeam();
   assert.notEqual(board.viewOf(team, "sprint").hide, board.viewOf(team, "backlog").hide);
-  const main = readFileSync(join(repo, "src/main.js"), "utf8");
+  const main = readFileSync(join(modRoot, "src/main.js"), "utf8");
   assert.deepEqual(main.match(/^import .* from "\.\/ui\/shapes\/[^"]+";$/gm), ['import { SHAPES } from "./ui/shapes/index.js";']);
 });
 

@@ -2,8 +2,8 @@
 /build
 
 # herdr writes these into a mod's folder when it loads the mod
-/mods/lasso/gpui-kit.d.ts
-/mods/lasso/jsconfig.json
+/mods/*/mod/gpui-kit.d.ts
+/mods/*/mod/jsconfig.json
 
 # Environment
 .env

@@ -8,15 +8,15 @@ description = "Install the tools mise.toml pins, and point git at the repository
 run = ["mise install", "git config core.hooksPath .githooks"]
 
 [tasks.build]
-description = "Build mods/lasso/main.js from src/"
+description = "Build each mod's mods/<name>/mod/main.js from its src/ and lib/"
 run = "node build.mjs"
 
 [tasks."build:check"]
-description = "Build, and fail where mods/lasso/main.js differs from the committed one"
-run = ["node build.mjs", "git diff --exit-code -- mods/lasso/main.js"]
+description = "Fail where a mod's mods/<name>/mod/main.js is not its fresh build; writes nothing"
+run = "node build.mjs --check"
 
 [tasks.test]
-description = "Run the tests, against mods/lasso/main.js and against src/main.js"
+description = "Run the repository's tests, then each mod's against its mod/main.js and its src/main.js"
 run = "bash scripts/test.sh"
 
 [tasks.lint]
@@ -33,8 +33,7 @@ run = "node scripts/check-private.mjs"
 
 [tasks.gate]
 description = "Run every check in ci.yml, one after the other"
-# One task per job in ci.yml (secrets: gitleaks), one after the other:
-# build:check writes mods/lasso/main.js, which test reads.
+# One task per job in ci.yml (secrets: gitleaks), one after the other.
 run = [
   { task = "build:check" },
   { task = "test" },

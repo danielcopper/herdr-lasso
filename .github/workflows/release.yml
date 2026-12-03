@@ -1,8 +1,8 @@
 name: Release
 
-# The `release-please` job decides the version, the tag and the changelog; the
-# `assets` job attaches the mod folder a user copies, mods/lasso/, packed from
-# the tag, and its `.sha256`.
+# The `release-please` job decides each mod's version, tag (<mod>-v<version>)
+# and changelog; the `assets` job attaches, to each mod's release, the folder
+# a user copies, mods/<mod>/mod/, packed from the tag, and its `.sha256`.
 
 on:
   push:
@@ -24,9 +24,12 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # A mod's outputs are named by its path (`mods/lasso--tag_name`), so the
+    # job hands on all of them.
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      paths_released: ${{ steps.release.outputs.paths_released }}
+      all: ${{ toJSON(steps.release.outputs) }}
     steps:
       # Mint a GitHub App installation token so release-please's PR/branch
       # pushes are authored by the App, not GITHUB_TOKEN. Pushes made with
@@ -50,19 +53,25 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   # Packs from the TAG rather than from anything the job above left behind: a
-  # tag is the one thing about a release that is fixed.
+  # tag is the one thing about a release that is fixed. One run per mod
+  # released.
   assets:
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: needs.release-please.outputs.releases_created == 'true'
+    strategy:
+      matrix:
+        path: ${{ fromJSON(needs.release-please.outputs.paths_released) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      TAG: ${{ fromJSON(needs.release-please.outputs.all)[format('{0}--tag_name', matrix.path)] }}
     # `contents: write` is all that attaching an asset needs.
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ env.TAG }}
 
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
@@ -71,20 +80,14 @@ jobs:
 
       # CI checked this on main already; a tag whose main.js is not its fresh
       # build would ship a mod its sources do not describe.
-      - name: Check that the tag's main.js is the fresh build
-        run: node build.mjs && git diff --exit-code -- mods/lasso/main.js
+      - name: Check that the tag's main.js files are their fresh builds
+        run: node build.mjs --check
 
-      - name: Pack mods/lasso as the folder to copy, with its checksum
-        env:
-          TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: |
-          mkdir build
-          tar -C mods -czf "build/herdr-lasso-$TAG.tar.gz" lasso
-          (cd build && sha256sum "herdr-lasso-$TAG.tar.gz" > "herdr-lasso-$TAG.tar.gz.sha256")
+      - name: Pack the mod's folder to copy, with its checksum
+        run: bash scripts/pack.sh "$TAG" build
 
       # `--clobber` makes a re-run of this job harmless.
       - name: Attach the archive and its checksum to the release
         env:
-          TAG: ${{ needs.release-please.outputs.tag_name }}
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "build/herdr-lasso-$TAG.tar.gz" "build/herdr-lasso-$TAG.tar.gz.sha256" --clobber
+        run: gh release upload "$TAG" "build/herdr-mods-$TAG.tar.gz" "build/herdr-mods-$TAG.tar.gz.sha256" --clobber

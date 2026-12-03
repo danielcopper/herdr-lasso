@@ -2,7 +2,7 @@
   "fmt": {
     "include": ["**/*.md"],
     "exclude": [
-      "CHANGELOG.md",
+      "mods/*/CHANGELOG.md",
       "build/",
       ".claude/worktrees/",
       ".worktrees/"
