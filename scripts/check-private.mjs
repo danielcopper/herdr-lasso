@@ -398,7 +398,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     else {
       const { files, hits, binaries } = findNames(repo, read.names);
       const unread = binaries && read.names.some((name) => [...name].length < BINARY_VALUE_MIN);
-      const skipped = unread ? `; values under ${BINARY_VALUE_MIN} characters were not looked for in the ${binaries} binary file(s)` : "";
+      const skipped = unread ? `; values under ${BINARY_VALUE_MIN} characters were not looked for in the ${binaries} binary file(s) and blob(s)` : "";
       if (hits.length) fail(`${hits.length} place(s) name a value of ${file}:`, hits);
       else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}${skipped}`);
     }

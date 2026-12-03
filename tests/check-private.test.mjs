@@ -335,7 +335,7 @@ test("check-private reads a file or blob git diff would call binary (a NUL byte 
   const latin = (s) => Buffer.from(s, "latin1");
   const png = Buffer.concat([
     latin("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10\b\x06\0\0\0"), latin("\0\0\0\x22tEXt"), latin("Comment\0made by sample-user"), latin("\x01\x02\0"), Buffer.from("Müller"),
-    latin("\0sample-users\0xsample-user\0 sbox\0"), Buffer.from(" Grün"), latin("\0for Sx and Sxy\0sbox\0at sbox\x03\0url /a%20b/x\0by M%C3%BC here\0"),
+    latin("\0sample-users\0xsample-user\0 sbox\0"), Buffer.from(" Grün"), latin("\0for Sx and Sxy\0sbox\0at sbox\x03\0url /a%20b/x\0by M%C3%BC here\0"), Buffer.from("by Mün here\0by M%C3%BCn here\0by SAMPLE-USER here\0"),
   ]);
   const notes = latin("a\0b\nthe board of sample-user\n");
   const edge = Buffer.concat([Buffer.alloc(7999, "x"), latin("\0\nsample-user\n")]);
@@ -343,7 +343,7 @@ test("check-private reads a file or blob git diff would call binary (a NUL byte 
   const { dir } = repoWith({ "a.md": "the board of sample-user\nfor Sx and Sxy\n", "edge.bin": edge, "late.bin": late, "notes.md": notes, "poster.png": png });
   cleaned(dir, () => {
     const at = (bytes, text) => bytes.indexOf(Buffer.from(text));
-    assert.deepEqual(findNames(dir, ["sample-user", "Müller", "sbox", "Grün", "Sx", "Sxy", "a b", "Mü"]).hits, [
+    assert.deepEqual(findNames(dir, ["sample-user", "Müller", "sbox", "Grün", "Sx", "Sxy", "a b", "Mü", "Mün"]).hits, [
       "a.md:1: sample-user",
       "a.md:2: Sx",
       "a.md:2: Sxy",
@@ -355,6 +355,7 @@ test("check-private reads a file or blob git diff would call binary (a NUL byte 
       `poster.png@${at(png, "sample-users")}: sample-user`,
       `poster.png@${at(png, "xsample-user")}: sample-user`,
       `poster.png@${at(png, "at sbox")}: sbox`,
+      `poster.png@${at(png, "by SAMPLE-USER")}: sample-user`,
     ]);
   });
 });
@@ -420,20 +421,22 @@ test("check-private's command names a value in a binary file by file and byte", 
     }));
 });
 
-test("check-private's command says it did not look for values under 4 characters in the binary files it read, where there are both", () => {
+test("check-private's command says it did not look for values under 4 characters in the binary files and blobs it read, where there are both", () => {
   const home = scratch();
-  const { dir, put } = repoWith({ "a.md": "nothing private\n" });
+  const { dir, git, put } = repoWith({ "a.md": "nothing private\n" });
   cleaned(home, () =>
     cleaned(dir, () => {
       const short = join(home, "short.json");
       const long = join(home, "long.json");
       writeFileSync(short, JSON.stringify({ ...SETTINGS, start: { machine: "box" } }));
-      writeFileSync(long, JSON.stringify(SETTINGS));
+      writeFileSync(long, JSON.stringify({ ...SETTINGS, start: { machine: "sbox" } }));
       const line = (settings) => cli(dir, home, settings)[1].split("\n").find((l) => l.includes("values of"));
       assert.match(line(short), /values of [^;]*short\.json$/);
       put("poster.png", Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "latin1"));
-      writeFileSync(join(dir, "logo.png"), Buffer.from("\0\0", "latin1"));
-      assert.match(line(short), /values of .*short\.json; values under 4 characters were not looked for in the 2 binary file\(s\)$/);
+      git("add", "poster.png");
+      put("poster.png", Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\rIEND", "latin1"));
+      put("logo.png", Buffer.from("\0\0", "latin1"));
+      assert.match(line(short), /values of .*short\.json; values under 4 characters were not looked for in the 3 binary file\(s\) and blob\(s\)$/);
       assert.match(line(long), /values of [^;]*long\.json$/);
     }));
 });
