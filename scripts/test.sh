@@ -18,6 +18,13 @@ run() {
   node --permission --allow-fs-read="$repo" --allow-fs-read="$tmp" --allow-fs-write="$tmp" --allow-child-process \
     --test "$@"
 }
+for dir in tests/*/; do
+  name="$(basename "$dir")"
+  if [[ ! -d "mods/$name" ]]; then
+    echo "test: tests/$name/ has no mods/$name/, so no run would test it" >&2
+    exit 1
+  fi
+done
 own=(tests/*.test.mjs)
 if ((${#own[@]})); then
   echo "test: the repository's scripts"

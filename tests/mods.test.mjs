@@ -42,8 +42,8 @@ const runIn = (dir, program, args, env = {}) => {
 // A changelog as release-please writes it, which deno fmt would change.
 const CHANGELOG = "# Changelog\n\n## [0.1.0](https://github.com/sample-user/sample-repo/compare/empty-v0.0.1...empty-v0.1.0) (2026-01-01)\n\n\n### Features\n\n* **empty:** a thing\n";
 
-test("a new mod builds, tests twice and lints with the repository's scripts as they are; a mod without tests fails the tests", () => {
-  const { dir } = scratch(["build.mjs", "scripts/test.sh", "deno.json"], {
+test("a new mod builds, tests twice and lints with the repository's scripts as they are; a mod without tests, or tests without a mod, fail the tests", () => {
+  const { dir, put } = scratch(["build.mjs", "scripts/test.sh", "deno.json"], {
     "src/empty/main.js": "export default class Empty {}\n",
     "mods/empty/mod.json": '{ "place": "none", "title": "Empty" }\n',
     "tests/empty/empty.test.mjs": [
@@ -71,6 +71,10 @@ test("a new mod builds, tests twice and lints with the repository's scripts as t
     assert.deepEqual(tested.stdout.match(/^ok \d+ - empty: .*$/gm), ["ok 1 - empty: mods/empty/main.js", "ok 1 - empty: src/empty/main.js"], tested.stdout);
     const linted = runIn(dir, "deno", ["fmt", "--check"]);
     assert.equal(linted.status, 0, linted.stdout + linted.stderr);
+    put("tests/orphan/orphan.test.mjs", "\n");
+    const orphaned = runIn(dir, "bash", ["scripts/test.sh"], { NODE_OPTIONS: QUIET });
+    assert.deepEqual([orphaned.status, orphaned.stderr], [1, "test: tests/orphan/ has no mods/orphan/, so no run would test it\n"]);
+    rmSync(join(dir, "tests/orphan"), { recursive: true });
     rmSync(join(dir, "tests/empty"), { recursive: true });
     const untested = runIn(dir, "bash", ["scripts/test.sh"], { NODE_OPTIONS: QUIET });
     assert.deepEqual([untested.status, untested.stderr], [1, "test: mods/empty has no tests/empty/*.test.mjs\n"]);
