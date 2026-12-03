@@ -7,7 +7,7 @@
 | Latest  | Yes       |
 | Older   | No        |
 
-Only the latest release receives security fixes.
+Only the latest release of each mod receives security fixes.
 
 ## Reporting a Vulnerability
 

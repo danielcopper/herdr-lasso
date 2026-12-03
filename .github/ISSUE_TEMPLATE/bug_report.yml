@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a bug in the lasso mod
+description: Report a bug in one of the mods
 title: "bug: "
 labels: ["bug"]
 assignees: ["danielcopper"]
@@ -15,16 +15,25 @@ body:
     id: actual
     attributes:
       label: What happened
-      description: What actually happened. Include the board's message, notice or banner verbatim if any.
+      description: What actually happened. Include the mod's message, notice or banner verbatim if any.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mod
+    attributes:
+      label: Mod
+      options:
+        - lasso
     validations:
       required: true
 
   - type: input
     id: version
     attributes:
-      label: lasso version
-      description: "The release you copied, or the commit of your checkout (`git rev-parse --short HEAD`). Required for triage."
-      placeholder: "0.1.0"
+      label: Version
+      description: "The mod's release you copied, or the commit of your checkout (`git rev-parse --short HEAD`). Required for triage."
+      placeholder: "lasso-v0.1.0"
     validations:
       required: true
 
@@ -60,7 +69,7 @@ body:
     id: source
     attributes:
       label: Source
-      description: Where the view that misbehaves reads from.
+      description: "lasso: where the view that misbehaves reads from."
       options:
         - GitHub
         - Azure DevOps
@@ -72,7 +81,7 @@ body:
     id: logs
     attributes:
       label: Log excerpt
-      description: The board's lines in herdr's log around the problem (they start with `board:`), verbatim.
+      description: The mod's lines in herdr's log around the problem (lasso's start with `board:`), verbatim.
       render: text
     validations:
       required: false
