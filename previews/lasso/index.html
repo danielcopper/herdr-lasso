@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <title>lasso</title>
 <style>
-@font-face { font-family: "Geist"; src: url("fonts/Geist.ttf"); }
-@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Variable.ttf"); font-weight: 100 800; }
+@font-face { font-family: "Geist"; src: url("fonts/Geist.ttf"); font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Variable.ttf"); font-weight: 100 800; font-display: swap; }
 * { box-sizing: border-box; margin: 0; }
 html, body { width: 1600px; height: 1000px; overflow: hidden; background: #14121d; }
-body { position: relative; font-family: "Geist"; color: #e0def4; }
+/* serif: Geist lacks ✓ and ✗, and preview.png draws them from the default serif fallback */
+body { position: relative; font-family: "Geist", serif; color: #e0def4; }
 .app { position: absolute; overflow: hidden; font-size: 13px; line-height: 1.618; color: #e0def4; background: #1f1d2e; }
 #board { left: 0; top: 46.67px; width: 1333.33px; height: 786.67px; zoom: 1.2; }
 .veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 18, 29, 0) 28%, rgba(20, 18, 29, 0.92) 55%, #14121d 66%); }
@@ -54,7 +55,10 @@ const AGENT_STATUS = { working: "arbeitet", blocked: "wartet auf dich", done: "f
 class El {
   constructor() { this.n = document.createElement("div"); }
   css(k, v) { this.n.style[k] = typeof v === "number" ? v + "px" : v; return this; }
-  child(c) { if (c !== null && c !== undefined) this.n.append(c instanceof El ? c.n : String(c)); return this; }
+  child(c) {
+    if (c !== null && c !== undefined) this.n.append(c instanceof El ? c.n : String(c));
+    return this;
+  }
   children(cs) { cs.forEach((c) => this.child(c)); return this; }
   when(on, f) { return on ? f(this) : this; }
   map(f) { return f(this); }
@@ -146,7 +150,8 @@ const progressLine = (progress, end) => {
 const cardFoot = (chips, progress, end) => {
   const shows = footLines(chips.length, progress, end.length);
   const bar = shows.progress ? progressLine(progress, end) : null;
-  return [shows.chips ? chipLine(chips, bar ? [] : end) : null, bar].filter(Boolean);
+  const chipEnd = bar ? [] : end;
+  return [shows.chips ? chipLine(chips, chipEnd) : null, bar].filter(Boolean);
 };
 const typeLine = (item, inset) => (item.typeColor ? div().absolute().top(0).left(inset).right(inset).h(2).rounded(1).bg(toneColor(item.typeColor)) : null);
 const selectedLook = (selected, rest, restBg = null) => (el) => el.border_color(selected ? T.accent : rest).when(selected || Boolean(restBg), (e) => e.bg(selected ? selectedBg() : restBg));
