@@ -770,6 +770,11 @@ cd ~/Repos/herdr-mods && mise run setup
   (`main.js` the entry) and its tests in `tests/<name>/`. Every mod folder carries a `RECIPE.md` and a `preview.png`, as
   herdr's sharing convention asks; the tests fail without either. A new mod is these three folders and a package in
   `release-please-config.json`; the build, the tests, the checks, the hooks and the release take it up from there.
+- **Colors**: a mod draws only in the theme's colors or tints of them, and its tests cover at least one copper theme
+  (copper-dark, copper-light) and one theme without copper's colors, as lasso's do: its test "UI: each draw takes its
+  colors from the theme it draws in, after a switch of the theme too: label chips by their color's hue, priorities,
+  column dots and card edges, through copper-dark, catppuccin-mocha, copper-light, copper-dark without copper's colors
+  and copper-dark again" draws with the themes in `tests/lasso/fixtures/themes/`.
 - **Setup** `mise run setup`: the tools `mise.toml` pins, and `core.hooksPath .githooks` (the pre-commit hook formats
   staged Markdown with deno, but not a mod's `CHANGELOG.md`, which is release-please's).
 - **Build** `mise run build` (without mise, `node build.mjs`): a mod is written as modules in `src/<name>/` and built,

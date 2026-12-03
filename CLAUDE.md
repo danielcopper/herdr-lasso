@@ -43,6 +43,9 @@ opened by `> [!NOTE]` / `> Added by the maintainer.`
   `tests/lasso/fixtures/`.
 - **A mod folder** carries a `RECIPE.md` and a `preview.png`, as herdr's sharing convention asks; the tests fail without
   either.
+- **Colors**: a mod draws only in the theme's colors or tints of them, and its tests cover at least one copper theme and
+  one theme without copper's colors, as lasso's do ("UI: each draw takes its colors from the theme it draws in, …" in
+  `tests/lasso/lasso.test.mjs`). Theme code and theme fixtures move to `lib/` when a second mod needs them.
 - **The build** concatenates a mod's modules, and the `lib/` modules it imports, without a bundler, under the rules the
   header of `build.mjs` names (plain `import { a } from "./x.js"`, imports at the top, no two modules with the same
   top-level name, every module reached from the entry, `lib/` importing only from `lib/`). `mods/<name>/main.js` is its
