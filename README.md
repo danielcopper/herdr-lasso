@@ -769,15 +769,16 @@ cd ~/Repos/herdr-mods && mise run setup
   in `src/<name>/` (`main.js` the entry) and its tests in `tests/<name>/`. Every mod folder carries a `RECIPE.md` and a
   `preview.png`, as herdr's sharing convention asks; the tests fail without either. A new mod is these three folders and
   a package in `release-please-config.json`; the build, the tests, the checks, the hooks and the release take it up from
-  there. By hand it needs a row in the table of mods at the top and an option in the Mod field of the issue templates in
-  `.github/ISSUE_TEMPLATE/`.
+  there. By hand it needs a row in the table of mods at the top, an option in the Mod field of the issue templates in
+  `.github/ISSUE_TEMPLATE/`, a section of its own under "Scope" in `SECURITY.md` and a paragraph in "What This Is" in
+  `CLAUDE.md`.
 - **Colors**: a mod draws only in the theme's colors or tints of them, and its tests cover at least one copper theme
   (copper-dark, copper-light) and one theme without copper's colors, as lasso's do: its test "UI: each draw takes its
   colors from the theme it draws in, after a switch of the theme too: label chips by their color's hue, priorities,
   column dots and card edges, through copper-dark, catppuccin-mocha, copper-light, copper-dark without copper's colors
   and copper-dark again" draws with the themes in `tests/lasso/fixtures/themes/`.
 - **Setup** `mise run setup`: the tools `mise.toml` pins, and `core.hooksPath .githooks` (the pre-commit hook formats
-  staged Markdown with deno, but not a mod's `CHANGELOG.md`, which is release-please's).
+  staged Markdown with deno).
 - **Build** `mise run build` (without mise, `node build.mjs`): a mod is written as modules in `src/<name>/` and built,
   with the `lib/` modules it imports, into the one file herdr loads, `mods/<name>/main.js`; commit both. The build
   writes nothing unless every mod builds. `mise run build:check` (`node build.mjs --check`) writes nothing and fails
