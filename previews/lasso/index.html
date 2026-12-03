@@ -10,20 +10,22 @@
 html, body { width: 1600px; height: 1000px; overflow: hidden; background: #14121d; }
 body { position: relative; font-family: "Geist"; color: #e0def4; }
 .app { position: absolute; overflow: hidden; font-size: 13px; line-height: 1.618; color: #e0def4; background: #1f1d2e; }
-#board { left: 0; top: 0; width: 1333.33px; height: 833.33px; zoom: 1.2; }
+#board { left: 0; top: 46.67px; width: 1333.33px; height: 786.67px; zoom: 1.2; }
 .veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 18, 29, 0) 28%, rgba(20, 18, 29, 0.92) 55%, #14121d 66%); }
-.title { position: absolute; left: 80px; top: 628px; width: 580px; }
+.title { position: absolute; left: 80px; top: 636px; width: 420px; }
 .brand { display: flex; align-items: center; gap: 14px; font-size: 24px; letter-spacing: 0.06em; color: #aaa7c5; }
 .mark { width: 8px; height: 30px; background: #eea67d; }
 .name { display: flex; align-items: center; gap: 28px; margin: 14px 0 18px; }
-h1 { font-size: 120px; font-weight: 700; line-height: 0.95; letter-spacing: -0.04em; color: #e0def4; }
-.beta { zoom: 2.4; }
-.lede { font-size: 28px; line-height: 1.35; color: #e0def4; }
-.card { position: absolute; left: 680px; top: 640px; overflow: hidden; border-radius: 14px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px #423e59; }
-#prs { position: relative; width: 1500px; height: 412px; zoom: 0.6; }
+h1 { font-size: 112px; font-weight: 700; line-height: 0.95; letter-spacing: -0.04em; color: #e0def4; }
+.beta { zoom: 2.2; }
+.lede { font-size: 24px; line-height: 1.35; color: #e0def4; }
+.caption { position: absolute; font-size: 15px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa7c5; }
+.card { position: absolute; left: 540px; top: 566px; overflow: hidden; border-radius: 14px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px #423e59; }
+#prs { position: relative; width: 962.96px; height: 375px; zoom: 1.08; }
 </style>
 </head>
 <body>
+<div class="caption" style="left: 20px; top: 17px">Board</div>
 <div class="app" id="board"></div>
 <div class="veil"></div>
 <div class="title">
@@ -31,6 +33,7 @@ h1 { font-size: 120px; font-weight: 700; line-height: 0.95; letter-spacing: -0.0
   <div class="name"><h1>lasso</h1><span class="beta" id="beta"></span></div>
   <p class="lede">Your GitHub and Azure boards, issues and PRs as a tab in herdr. Press Enter on a card to start a coding agent on it.</p>
 </div>
+<div class="caption" style="left: 542px; top: 536px">Pull requests</div>
 <div class="card"><div class="app" id="prs"></div></div>
 <script>
 const T = {
@@ -227,10 +230,10 @@ const repoRow = (name, count) => h_flex().flex_none().gap(8).px(20).pt(6).pb(2).
   .child(div().font_family(MONO).text_size(11).text_color(T.muted).child(name))
   .child(div().text_size(11).text_color(T.dim).child(String(count)));
 const pr = (repo, number, title, author, checks, age, more = {}) => ({ repo, number, title, author, checks, age, ...more });
-const SELECTED_PR = pr("example-app", 262, "feat(upload): retry a failed upload with backoff", "sample-dev", { state: "passed", short: "✓ 14", text: "14 bestanden · 2 übersprungen" }, "heute", { attention: "Review angefragt", branch: "feat/upload-retry", review: "noch kein Review", selected: true });
+
 const SECTIONS = [
   { name: "Zu prüfen", tone: "ansi4", groups: [
-    { repo: "example-app", rows: [SELECTED_PR, pr("example-app", 259, "fix(list): keep the scroll position when a list reloads", "sample-contrib", { state: "failed", short: "✗ 2" }, "gestern", { attention: "neue Commits seit deinem Review" })] },
+    { repo: "example-app", rows: [pr("example-app", 262, "feat(upload): retry a failed upload with backoff", "sample-dev", { state: "passed", short: "✓ 14" }, "heute", { attention: "Review angefragt", selected: true }), pr("example-app", 259, "fix(list): keep the scroll position when a list reloads", "sample-contrib", { state: "failed", short: "✗ 2" }, "gestern", { attention: "neue Commits seit deinem Review" })] },
     { repo: "example-docs", rows: [pr("example-docs", 41, "docs: a page on the keyboard shortcuts", "sample-writer", { state: "pending", short: "◷ 3" }, "vor 2 Tagen", { attention: "Review angefragt" })] },
   ] },
   { name: "Meine", tone: "ansi5", groups: [
@@ -249,22 +252,7 @@ for (const s of SECTIONS) {
     prList.children(g.rows.map((r) => prRow(r, s.tone)));
   }
 }
-const button = (label, primary) => div().px(12).py(7).rounded(6).text_size(12).bg(primary ? T.solid : T.raised).text_color(primary ? T.solid_foreground : T.foreground).when(primary, (el) => el.font_semibold()).child(label);
-const detailSection = (title, ...kids) => v_flex().px(18).py(12).gap(6).border_b(1).border_color(T.border).child(div().text_size(11).text_color(T.muted).child(title)).children(kids);
-const item = SELECTED_PR;
-const detail = v_flex().w("33.33%").min_w(420).max_w(720).flex_none().bg(T.chrome).border_l(1).border_color(T.border)
-  .child(v_flex().px(18).py(14).gap(8).border_b(1).border_color(T.border)
-    .child(h_flex().font_family(MONO).text_size(11.5).text_color(T.muted)
-      .child(div().flex_1().min_w(0).truncate().child(item.repo + "#" + item.number + " · " + item.branch))
-      .child(div().text_size(11).child("Esc schließt")))
-    .child(div().text_size(15).font_semibold().line_height("20px").child(item.title))
-    .child(h_flex().gap(8).flex_wrap().items_center().child(div().text_size(12).text_color(T.muted).child(["von " + item.author, item.review].join(" · ")))))
-  .child(detailSection("DU BIST DRAN", div().text_color(markColor()).child(item.attention)))
-  .child(detailSection("CHECKS", div().text_color(checkColor(item.checks.state)).child(item.checks.text)))
-  .child(detailSection("SITZUNG", div().text_size(12).text_color(T.muted).line_height("18px").child("Noch keine Sitzung. Enter startet eine mit „/pr-review " + item.number + "“.")))
-  .child(div().flex_1())
-  .child(h_flex().px(18).py(12).gap(8).flex_wrap().border_t(1).border_color(T.border).child(button("Review starten ↵", true)).child(button("GitHub o", false)));
-document.getElementById("prs").append(h_flex().h_full().items_stretch().child(prList).child(detail).n);
+document.getElementById("prs").append(v_flex().h_full().child(prList).n);
 document.getElementById("beta").append(toneChip("Beta", ORANGE).n);
 </script>
 </body>
