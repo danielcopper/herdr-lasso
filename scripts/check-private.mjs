@@ -183,7 +183,6 @@ function utf8Length(lead) {
   return 0;
 }
 
-// The byte length of a UTF-8 character at `i` that is no control, else 0.
 function utf8Char(bytes, i) {
   const n = utf8Length(bytes[i]);
   if (!n || i + n > bytes.length) return 0;
