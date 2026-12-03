@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = resolve(here, "../scripts/check-private.mjs");
 const HOOK = resolve(here, "../.githooks/pre-push");
-const { annotatedTags, codeOwners, findNames, foreignEmails, forms, jsonErrorAt, privateValues, queryValues, settingsNames } = await import(pathToFileURL(SCRIPT).href);
+const { annotatedTags, codeOwners, findNames, foreignEmails, forms, jsonErrorAt, privateValues, queryValues, settingsNames, textRuns } = await import(pathToFileURL(SCRIPT).href);
 
 const SETTINGS = {
   start: { machine: "sample-box" },
@@ -331,11 +331,11 @@ function cli(repo, home, ...args) {
   return [r.status, r.stdout, r.stderr];
 }
 
-test("check-private reads a file or blob git diff would call binary (a NUL byte in its first 8000 bytes) as its runs of 6 or more printable characters, ASCII or UTF-8, and finds there each form of a value of 4 or more characters, in any case and wherever it stands, by file and byte, but no form of a shorter value; a text file is read by line, every value as a whole word", () => {
+test("check-private reads a file or blob git diff would call binary (a NUL byte in its first 8000 bytes) as its runs of 4 or more printable characters, ASCII or UTF-8, and finds there each form of a value of 4 or more characters, in any case and wherever it stands, by file and byte, but no form of a shorter value; a text file is read by line, every value as a whole word", () => {
   const latin = (s) => Buffer.from(s, "latin1");
   const png = Buffer.concat([
     latin("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10\b\x06\0\0\0"), latin("\0\0\0\x22tEXt"), latin("Comment\0made by sample-user"), latin("\x01\x02\0"), Buffer.from("Müller"),
-    latin("\0sample-users\0xsample-user\0 sbox\0"), Buffer.from(" Grün"), latin("\0for Sx and Sxy\0sbox\0at sbox\x03\0url /a%20b/x\0by M%C3%BC here\0"), Buffer.from("by Mün here\0by M%C3%BCn here\0by SAMPLE-USER here\0"),
+    latin("\0sample-users\0xsample-user\0 sbox\0"), Buffer.from(" Grün"), latin("\0for Sx and Sxy\0sbox\x89at sbox\x03\0url /a%20b/x\0by M%C3%BC here\0"), Buffer.from("by Mün here\0by M%C3%BCn here\0by SAMPLE-USER here\0"),
   ]);
   const notes = latin("a\0b\nthe board of sample-user\n");
   const edge = Buffer.concat([Buffer.alloc(7999, "x"), latin("\0\nsample-user\n")]);
@@ -354,10 +354,17 @@ test("check-private reads a file or blob git diff would call binary (a NUL byte 
       `poster.png@${at(png, "Müller")}: Müller`,
       `poster.png@${at(png, "sample-users")}: sample-user`,
       `poster.png@${at(png, "xsample-user")}: sample-user`,
+      `poster.png@${at(png, " sbox")}: sbox`,
+      `poster.png@${at(png, " Grün")}: Grün`,
+      `poster.png@${png.indexOf(latin("\0sbox\x89")) + 1}: sbox`,
       `poster.png@${at(png, "at sbox")}: sbox`,
       `poster.png@${at(png, "by SAMPLE-USER")}: sample-user`,
     ]);
   });
+});
+
+test("check-private's run in a binary is 4 or more printable characters, counted as characters: 3 characters of 4 bytes are none", () => {
+  assert.deepEqual(textRuns(Buffer.concat([Buffer.from("\0abc\x89\0abcd\x89", "latin1"), Buffer.from("Grü\0")])), [{ at: 6, text: "abcd" }]);
 });
 
 test("check-private finds a value that ends a PNG's tEXt chunk whatever its CRC starts with, and a value in a binary blob in the index", () => {

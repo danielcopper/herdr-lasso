@@ -814,7 +814,7 @@ cd ~/Repos/herdr-mods && mise run setup
   message or a name never as part of a longer word. It names a hit in a file by file and line (`README.md:12`,
   `index: README.md:12` or `<commit>: README.md:12` for one in the index or a commit), in a commit's or tag's message by
   the commit or tag and the line (`<commit>: message:3`), and in a branch's or tag's name by that name. In a file or
-  blob git diff would call binary (a NUL byte in its first 8000 bytes) it reads only the runs of 6 or more printable
+  blob git diff would call binary (a NUL byte in its first 8000 bytes) it reads only the runs of 4 or more printable
   characters, ASCII or UTF-8, as `strings` does, and looks there only for the forms of a value of 4 or more characters,
   in any case and wherever they stand, also inside a longer word; it names such a hit by file and the byte its run
   starts at (`preview.png@37`), and where a value has fewer than 4 characters, the line that reports no hit says it was
