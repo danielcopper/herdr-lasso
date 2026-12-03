@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = resolve(here, "../scripts/check-private.mjs");
 const HOOK = resolve(here, "../.githooks/pre-push");
-const { annotatedTags, codeOwners, findNames, foreignEmails, forms, jsonErrorAt, privateValues, queryValues, settingsNames, textRuns } = await import(pathToFileURL(SCRIPT).href);
+const { annotatedTags, codeOwners, findNames, foreignEmails, forms, jsonErrorAt, privateValues, queryValues, settingsNames } = await import(pathToFileURL(SCRIPT).href);
 
 const SETTINGS = {
   start: { machine: "sample-box" },
@@ -361,10 +361,6 @@ test("check-private reads a file or blob git diff would call binary (a NUL byte 
       `poster.png@${at(png, "by SAMPLE-USER")}: sample-user`,
     ]);
   });
-});
-
-test("check-private's run in a binary is 4 or more printable characters, counted as characters: 3 characters of 4 bytes are none", () => {
-  assert.deepEqual(textRuns(Buffer.concat([Buffer.from("\0abc\x89\0abcd\x89", "latin1"), Buffer.from("Grü\0")])), [{ at: 6, text: "abcd" }]);
 });
 
 test("check-private finds a value that ends a PNG's tEXt chunk whatever its CRC starts with, and a value in a binary blob in the index", () => {

@@ -172,7 +172,6 @@ function isFile(path) {
 // git diff's test for a binary file without a diff attribute: a NUL byte in its first 8000 bytes.
 const isBinary = (bytes) => bytes.subarray(0, 8000).includes(0);
 
-const RUN_MIN = 4;
 // Shorter values match binary data by chance.
 const BINARY_VALUE_MIN = 4;
 const printableAscii = (b) => b === 9 || (b >= 0x20 && b <= 0x7e);
@@ -188,12 +187,12 @@ function utf8Char(bytes, i) {
   return !ch.includes("\u{fffd}") && Buffer.from(ch).equals(slice) && !(code >= 0x80 && code <= 0x9f) ? n : 0;
 }
 
-export function textRuns(bytes) {
+function textRuns(bytes) {
   const runs = [];
   let start = 0;
   let chars = 0;
   const end = (i) => {
-    if (chars >= RUN_MIN) runs.push({ at: start, text: bytes.subarray(start, i).toString("utf8") });
+    if (chars >= BINARY_VALUE_MIN) runs.push({ at: start, text: bytes.subarray(start, i).toString("utf8") });
     chars = 0;
   };
   for (let i = 0; i < bytes.length;) {
