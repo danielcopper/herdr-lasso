@@ -6,9 +6,10 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const { modNames } = await import(pathToFileURL(join(repo, "build.mjs")).href);
 // The runner's permission flags reach the scripts' node processes, and with them node's --allow-child-process warning.
 const QUIET = "--disable-warning=SecurityWarning";
 
@@ -103,7 +104,7 @@ test("the pre-commit hook formats a mod's staged Markdown and leaves its changel
 });
 
 test("every mod folder carries the RECIPE.md and the preview.png herdr's sharing convention asks for", () => {
-  const mods = readdirSync(join(repo, "mods"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  const mods = modNames(repo);
   assert.ok(mods.includes("lasso"));
   const missing = mods.flatMap((mod) =>
     ["RECIPE.md", "preview.png"].filter((name) => !statSync(join(repo, "mods", mod, name), { throwIfNoEntry: false })?.isFile()).map((name) => `mods/${mod} has no ${name}`)
@@ -113,7 +114,7 @@ test("every mod folder carries the RECIPE.md and the preview.png herdr's sharing
 
 test("each mod has a release of its own: its version and changelog in its folder, its name in the tag", () => {
   const config = JSON.parse(readFileSync(join(repo, "release-please-config.json"), "utf8"));
-  const mods = readdirSync(join(repo, "mods")).sort();
+  const mods = modNames(repo);
   assert.ok(mods.includes("lasso"));
   assert.deepEqual(Object.keys(config.packages).sort(), mods.map((m) => `mods/${m}`));
   for (const mod of mods) {
