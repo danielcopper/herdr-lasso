@@ -14,9 +14,9 @@ and its tests in `tests/<name>/`.\
 _Avoid_: plugin, package
 
 **Mod folder**:\
-A mod's `mods/<name>/`: exactly the folder herdr loads (the built `main.js`, `mod.json`, its assets and `RECIPE.md`),
-with the `version.txt` and `CHANGELOG.md` release-please writes there; a link in `~/.config/herdr-app/mods/` and the
-release archive point to it.\
+A mod's `mods/<name>/`: exactly the folder herdr loads (the built `main.js`, `mod.json`, its assets, `RECIPE.md` and
+`preview.png`), with the `version.txt` and `CHANGELOG.md` release-please writes there; a link in
+`~/.config/herdr-app/mods/` and the release archive point to it.\
 _Avoid_: load folder, dist, output folder
 
 **Library** (`lib/`):\

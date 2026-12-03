@@ -41,6 +41,8 @@ opened by `> [!NOTE]` / `> Added by the maintainer.`
   Azure; `actions/` the writes and the start; `ui/` drawing: `shapes/` per view kind, `modals/` the dialogs, `settings/`
   the settings page); `mods/lasso/` its mod folder; `tests/lasso/lasso.test.mjs` with its sample answers in
   `tests/lasso/fixtures/`.
+- **A mod folder** carries a `RECIPE.md` and a `preview.png`, as herdr's sharing convention asks; the tests fail without
+  either.
 - **The build** concatenates a mod's modules, and the `lib/` modules it imports, without a bundler, under the rules the
   header of `build.mjs` names (plain `import { a } from "./x.js"`, imports at the top, no two modules with the same
   top-level name, every module reached from the entry, `lib/` importing only from `lib/`). `mods/<name>/main.js` is its

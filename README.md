@@ -46,7 +46,8 @@ works" says where), and needs for each source its command line tool, logged in:
 The board runs them by the path your shell gives, so a `gh` or `az` from Homebrew or mise is found.
 
 1. Copy the `lasso/` folder of a release's archive, or a checkout's `mods/lasso/`, to `~/.config/herdr-app/mods/lasso/`.
-   herdr loads its built `main.js`, `mod.json` and `refresh.svg`; the recipe, changelog and version file come along.
+   herdr loads its built `main.js`, `mod.json` and `refresh.svg`; the recipe, preview, changelog and version file come
+   along.
 2. Write the settings file, `~/.config/herdr-app/lasso/settings.json` (below). Without it the board says where it goes
    and how to begin it.
 3. Open the board in a tab: `herdr-app do tab.new --name Board --mod lasso`, or bind that command to a key in
@@ -765,9 +766,10 @@ cd ~/Repos/herdr-mods && mise run setup
 ```
 
 - **Layout**: a mod `<name>` is its mod folder `mods/<name>/`, exactly the folder herdr loads (the built `main.js`,
-  `mod.json`, its assets, `RECIPE.md`, and the `version.txt` and `CHANGELOG.md` release-please writes), its modules in
-  `src/<name>/` (`main.js` the entry) and its tests in `tests/<name>/`. A new mod is these three folders and a package
-  in `release-please-config.json`; the build, the tests, the checks, the hooks and the release take it up from there.
+  `mod.json`, its assets, and the `version.txt` and `CHANGELOG.md` release-please writes), its modules in `src/<name>/`
+  (`main.js` the entry) and its tests in `tests/<name>/`. Every mod folder carries a `RECIPE.md` and a `preview.png`, as
+  herdr's sharing convention asks; the tests fail without either. A new mod is these three folders and a package in
+  `release-please-config.json`; the build, the tests, the checks, the hooks and the release take it up from there.
 - **Setup** `mise run setup`: the tools `mise.toml` pins, and `core.hooksPath .githooks` (the pre-commit hook formats
   staged Markdown with deno, but not a mod's `CHANGELOG.md`, which is release-please's).
 - **Build** `mise run build` (without mise, `node build.mjs`): a mod is written as modules in `src/<name>/` and built,
@@ -776,14 +778,14 @@ cd ~/Repos/herdr-mods && mise run setup
   where a mod's `main.js` is not its fresh build. The header of `build.mjs` says why, and the rules it enforces for the
   modules.
 - **Test** `mise run test` (`scripts/test.sh`): the repository's tests in `tests/` (the build, check-private, and how
-  the repository holds its mods: a new mod, the pre-commit hook, the releases and their archive), then each mod's tests
-  in `tests/<name>/` twice, against its `mods/<name>/main.js` and against its `src/<name>/main.js` (a module that uses a
-  name it does not import fails only there); a mod without tests fails. They run under node's permission model: reads
-  only in the repo and the temporary folder, writes only in the temporary folder. `mise run test --test-name-pattern=UI`
-  runs those whose name matches; without mise, `node --test tests/lasso/lasso.test.mjs` from the repo runs one file.
-  lasso's tests check the board's data functions and its key paths through a fake herdr, against sample answers of gh,
-  GitHub and az; the test file's header says which answers are recorded, which built by hand and which written from the
-  documentation.
+  the repository holds its mods: a new mod, each mod folder's `RECIPE.md` and `preview.png`, the pre-commit hook, the
+  releases and their archive), then each mod's tests in `tests/<name>/` twice, against its `mods/<name>/main.js` and
+  against its `src/<name>/main.js` (a module that uses a name it does not import fails only there); a mod without tests
+  fails. They run under node's permission model: reads only in the repo and the temporary folder, writes only in the
+  temporary folder. `mise run test --test-name-pattern=UI` runs those whose name matches; without mise,
+  `node --test tests/lasso/lasso.test.mjs` from the repo runs one file. lasso's tests check the board's data functions
+  and its key paths through a fake herdr, against sample answers of gh, GitHub and az; the test file's header says which
+  answers are recorded, which built by hand and which written from the documentation.
 - **Lint** `mise run lint`: the Markdown formatting (`deno fmt --check`).
 - **Gate** `mise run gate`: what CI runs, one after the other: the build check, the tests, the Markdown check and
   gitleaks over the history.

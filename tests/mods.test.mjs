@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -96,6 +96,15 @@ test("the pre-commit hook formats a mod's staged Markdown and leaves its changel
       assert.equal(git("show", "HEAD:mods/empty/notes.md"), "- one\n", "formatted");
       assert.equal(git("show", "HEAD:mods/empty/CHANGELOG.md"), CHANGELOG, "left alone");
     }));
+});
+
+test("every mod folder carries the RECIPE.md and the preview.png herdr's sharing convention asks for", () => {
+  const mods = readdirSync(join(repo, "mods"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  assert.ok(mods.includes("lasso"));
+  const missing = mods.flatMap((mod) =>
+    ["RECIPE.md", "preview.png"].filter((name) => !statSync(join(repo, "mods", mod, name), { throwIfNoEntry: false })?.isFile()).map((name) => `mods/${mod} has no ${name}`)
+  );
+  assert.deepEqual(missing, []);
 });
 
 test("each mod has a release of its own: its version and changelog in its folder, its name in the tag", () => {
