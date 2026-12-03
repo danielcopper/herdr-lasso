@@ -427,9 +427,9 @@ test("a module sees herdr's process: run, nextTick, exit, platform and arch", as
   assert.deepEqual(seen, ["arch", "exit", "nextTick", "platform", "run"]);
 });
 
-// ---- The build (build.mjs) ----
+// ---- The entry (src/lasso/main.js) ----
 
-test("src/main.js exports what main.js does", async () => {
+test("src/lasso/main.js exports what main.js does", async () => {
   const fromSource = await import(pathToFileURL(join(srcDir, "main.js")).href);
   assert.deepEqual(Object.keys(fromSource).sort(), Object.keys(board).sort());
 });
