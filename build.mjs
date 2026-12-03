@@ -59,7 +59,7 @@ function splitComment(text) {
   return { comment, rest: lines.slice(i).join("\n") };
 }
 
-function readModule(root, path, entry) {
+function readSource(root, path) {
   let text;
   try {
     text = readFileSync(join(root, path), "utf8");
@@ -67,7 +67,18 @@ function readModule(root, path, entry) {
     throw new BuildError(`${path}: not readable (${e.code ?? e.message})`);
   }
   if (text.includes("\r")) throw new BuildError(`${path}: CRLF line endings`);
-  const { comment, rest } = splitComment(text);
+  return text;
+}
+
+function addImport(path, imp, local, host) {
+  const names = imp[1].split(",").map((n) => n.trim()).filter(Boolean);
+  if (names.some((n) => !/^[A-Za-z_$][\w$]*$/.test(n))) throw new BuildError(`${path}: import { ${imp[1].trim()} }: plain names only`);
+  if (HOST.includes(imp[2])) host.push({ from: imp[2], names });
+  else if (imp[2].startsWith("./") || imp[2].startsWith("../")) local.push({ from: resolvePath(path, imp[2]), names, all: false });
+  else throw new BuildError(`${path}: import from "${imp[2]}": only modules in src/, lib/ and ${HOST.join(", ")}`);
+}
+
+function splitImports(path, entry, rest) {
   const local = [];
   const host = [];
   let body = rest;
@@ -75,11 +86,7 @@ function readModule(root, path, entry) {
     const imp = body.match(IMPORT);
     const re = body.match(REEXPORT);
     if (imp) {
-      const names = imp[1].split(",").map((n) => n.trim()).filter(Boolean);
-      if (names.some((n) => !/^[A-Za-z_$][\w$]*$/.test(n))) throw new BuildError(`${path}: import { ${imp[1].trim()} }: plain names only`);
-      if (HOST.includes(imp[2])) host.push({ from: imp[2], names });
-      else if (imp[2].startsWith("./") || imp[2].startsWith("../")) local.push({ from: resolvePath(path, imp[2]), names, all: false });
-      else throw new BuildError(`${path}: import from "${imp[2]}": only modules in src/, lib/ and ${HOST.join(", ")}`);
+      addImport(path, imp, local, host);
       body = body.slice(imp[0].length);
     } else if (re) {
       if (path !== entry) throw new BuildError(`${path}: export * only in the entry, ${entry}`);
@@ -87,7 +94,12 @@ function readModule(root, path, entry) {
       body = body.slice(re[0].length);
     } else break;
   }
-  body = body.replace(/^\n+/, "");
+  return { local, host, body: body.replace(/^\n+/, "") };
+}
+
+function readModule(root, path, entry) {
+  const { comment, rest } = splitComment(readSource(root, path));
+  const { local, host, body } = splitImports(path, entry, rest);
   const stray = body.match(/^(import\b.*|export \*.*|export \{.*)$/m);
   if (stray) throw new BuildError(`${path}: "${stray[1]}": imports belong at the top, in the forms build.mjs names`);
   if (path !== entry && /^export default\b/m.test(body)) throw new BuildError(`${path}: export default only in the entry, ${entry}`);
@@ -106,7 +118,7 @@ function resolvePath(from, spec) {
 }
 
 const modulesIn = (root, dir) =>
-  existsSync(join(root, dir)) ? readdirSync(join(root, dir), { recursive: true }).map((n) => `${dir}/${String(n).split("\\").join("/")}`).filter((n) => n.endsWith(".js")).sort() : [];
+  existsSync(join(root, dir)) ? readdirSync(join(root, dir), { recursive: true }).map((n) => `${dir}/${String(n).replaceAll("\\", "/")}`).filter((n) => n.endsWith(".js")).sort() : [];
 
 export function checkParses(text, run = spawnSync) {
   const r = run(process.execPath, ["--input-type=module", "--check"], { input: text, encoding: "utf8" });
@@ -123,10 +135,12 @@ export function checkParses(text, run = spawnSync) {
   throw new BuildError(`${where} (main.js line ${line}): ${said}`);
 }
 
-function buildMod(name, root) {
-  const src = `src/${name}`;
-  const entryPath = `${src}/${ENTRY}`;
-  if (!existsSync(join(root, entryPath))) throw new BuildError(`no ${entryPath}`);
+function checkExports(mod, dep, target) {
+  const missing = dep.names.filter((n) => !target.exports.has(n));
+  if (missing.length) throw new BuildError(`${mod.path}: ${target.path} does not export ${missing.join(", ")}`);
+}
+
+function collectModules(root, entryPath) {
   const modules = new Map();
   const order = [];
   const visiting = [];
@@ -135,30 +149,42 @@ function buildMod(name, root) {
     if (modules.has(path)) return modules.get(path);
     visiting.push(path);
     const mod = readModule(root, path, entryPath);
-    for (const dep of mod.local) {
-      const target = visit(dep.from);
-      const missing = dep.names.filter((n) => !target.exports.has(n));
-      if (missing.length) throw new BuildError(`${mod.path}: ${target.path} does not export ${missing.join(", ")}`);
-    }
+    for (const dep of mod.local) checkExports(mod, dep, visit(dep.from));
     visiting.pop();
     modules.set(path, mod);
     order.push(mod);
     return mod;
   };
-  const entry = visit(entryPath);
+  return { entry: visit(entryPath), modules, order };
+}
+
+function hostImports(order) {
+  const host = new Map(HOST.map((h) => [h, new Set()]));
+  for (const { from, names } of order.flatMap((mod) => mod.host)) for (const n of names) host.get(from).add(n);
+  return HOST.filter((h) => host.get(h).size).map((h) => `import { ${[...host.get(h)].sort().join(", ")} } from "${h}";`);
+}
+
+function withoutTrailingNewlines(text) {
+  let end = text.length;
+  while (text[end - 1] === "\n") end--;
+  return text.slice(0, end);
+}
+
+function section(mod, isEntry) {
+  const head = !isEntry && mod.comment ? [mod.comment, ""] : [];
+  return ["", `// ==== ${mod.path} ====`, "", ...head, withoutTrailingNewlines(mod.body)];
+}
+
+function buildMod(name, root) {
+  const src = `src/${name}`;
+  const entryPath = `${src}/${ENTRY}`;
+  if (!existsSync(join(root, entryPath))) throw new BuildError(`no ${entryPath}`);
+  const { entry, modules, order } = collectModules(root, entryPath);
   const unreached = modulesIn(root, src).filter((n) => !modules.has(n));
   if (unreached.length) throw new BuildError(`${unreached.join(", ")}: no module imports it, so main.js would leave it out`);
   const lib = [...modules.keys()].filter((p) => p.startsWith("lib/"));
-  const host = new Map(HOST.map((h) => [h, []]));
-  for (const mod of order) {
-    for (const imp of mod.host) for (const n of imp.names) if (!host.get(imp.from).includes(n)) host.get(imp.from).push(n);
-  }
-  const hostLines = HOST.filter((h) => host.get(h).length).map((h) => `import { ${host.get(h).sort().join(", ")} } from "${h}";`);
-  const parts = [bannerOf(name, lib.length > 0), ...(entry.comment ? ["", entry.comment] : []), "", ...hostLines];
-  for (const mod of order) {
-    const head = mod === entry ? [] : mod.comment ? [mod.comment, ""] : [];
-    parts.push("", `// ==== ${mod.path} ====`, "", ...head, mod.body.replace(/\n+$/, ""));
-  }
+  const parts = [bannerOf(name, lib.length > 0), ...(entry.comment ? ["", entry.comment] : []), "", ...hostImports(order)];
+  for (const mod of order) parts.push(...section(mod, mod === entry));
   const text = `${parts.join("\n")}\n`;
   checkParses(text);
   return { text, lib };
@@ -213,7 +239,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const old = stale(built);
     for (const line of old) console.error(`build.mjs: ${line}; run node build.mjs`);
     if (old.length) process.exit(1);
-    console.log(`build.mjs: ${[...built.keys()].map((n) => `mods/${n}/${ENTRY}`).join(", ")} fresh`);
+    const fresh = [...built.keys()].map((n) => `mods/${n}/${ENTRY}`).join(", ");
+    console.log(`build.mjs: ${fresh} fresh`);
   } else {
     for (const [name, text] of built) {
       mkdirSync(dirname(outOf(name)), { recursive: true });
