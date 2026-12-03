@@ -797,8 +797,8 @@ cd ~/Repos/herdr-mods && mise run setup
 - **Gate** `mise run gate`: what CI runs, one after the other: the build check, the tests, the Markdown check and
   gitleaks over the history.
 - **Release**: release-please, one package per mod in `release-please-config.json`; a mod's release is tagged
-  `<mod>-v<version>` and attaches `herdr-mods-<mod>-v<version>.tar.gz`, the mod folder as the tag holds it, as `<mod>/`,
-  with its `.sha256`.
+  `<mod>-v<version>` and attaches `<mod>-v<version>.tar.gz`, the mod folder as the tag holds it, as `<mod>/`, with its
+  `.sha256`.
 - **Private names** `mise run check-private`: fails where the repository names one of these values of your own settings
   file for lasso: a GitHub owner, a hidden repo, a name a PR section's search qualifies by (`org:`, `repo:`, `user:`,
   `team:`, `author:` …), the Azure organisation, a project or team, a repo folder (not one of a single part below the

@@ -145,13 +145,13 @@ test("a mod's release archive holds its mod folder as the tag has it, under the 
       put("mods/empty/jsconfig.json", "{}\n");
       const packed = runIn(dir, "bash", ["scripts/pack.sh", "empty-v0.1.0", out], GIT_ENV);
       assert.equal(packed.status, 0, packed.stderr);
-      assert.deepEqual(readdirSync(out).sort(), ["herdr-mods-empty-v0.1.0.tar.gz", "herdr-mods-empty-v0.1.0.tar.gz.sha256"]);
-      const archive = join(out, "herdr-mods-empty-v0.1.0.tar.gz");
+      assert.deepEqual(readdirSync(out).sort(), ["empty-v0.1.0.tar.gz", "empty-v0.1.0.tar.gz.sha256"]);
+      const archive = join(out, "empty-v0.1.0.tar.gz");
       const listed = runIn(out, "tar", ["-tzf", archive]);
       assert.deepEqual(listed.stdout.split("\n").filter(Boolean).sort(), ["empty/", "empty/CHANGELOG.md", "empty/main.js", "empty/mod.json"]);
       assert.equal(runIn(out, "tar", ["-xzOf", archive, "empty/main.js"]).stdout, "export default class Empty {}\n", "as the tag has it");
       const sum = createHash("sha256").update(readFileSync(archive)).digest("hex");
-      assert.equal(readFileSync(`${archive}.sha256`, "utf8"), `${sum}  herdr-mods-empty-v0.1.0.tar.gz\n`);
+      assert.equal(readFileSync(`${archive}.sha256`, "utf8"), `${sum}  empty-v0.1.0.tar.gz\n`);
       const bad = runIn(dir, "bash", ["scripts/pack.sh", "v0.1.0", out], GIT_ENV);
       assert.deepEqual([bad.status, bad.stderr], [1, "pack: v0.1.0 is no <mod>-v<version> tag\n"]);
     }));

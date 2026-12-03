@@ -13,7 +13,7 @@ if [[ -z "$mod" || "$mod" == "$tag" ]]; then
   echo "pack: $tag is no <mod>-v<version> tag" >&2
   exit 1
 fi
-archive="herdr-mods-$tag.tar.gz"
+archive="$tag.tar.gz"
 mkdir -p "$out"
 git archive --format=tar.gz --prefix="$mod/" -o "$out/$archive" "$tag:mods/$mod"
 (cd "$out" && sha256sum "$archive" >"$archive.sha256")
