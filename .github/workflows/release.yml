@@ -1,9 +1,5 @@
 name: Release
 
-# The `release-please` job decides each mod's version, tag (<mod>-v<version>)
-# and changelog; the `assets` job attaches, to each mod's release, the folder
-# a user copies, mods/<mod>/mod/, packed from the tag, and its `.sha256`.
-
 on:
   push:
     branches: [main]
@@ -24,8 +20,7 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # A mod's outputs are named by its path (`mods/lasso--tag_name`), so the
-    # job hands on all of them.
+    # release-please names a mod's outputs by its path (`mods/lasso--tag_name`).
     outputs:
       releases_created: ${{ steps.release.outputs.releases_created }}
       paths_released: ${{ steps.release.outputs.paths_released }}
@@ -53,8 +48,7 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   # Packs from the TAG rather than from anything the job above left behind: a
-  # tag is the one thing about a release that is fixed. One run per mod
-  # released.
+  # tag is the one thing about a release that is fixed.
   assets:
     needs: release-please
     if: needs.release-please.outputs.releases_created == 'true'

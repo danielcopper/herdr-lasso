@@ -1,9 +1,9 @@
 # Release archives — the release workflow packs them under build/
 /build
 
-# herdr writes these into a mod's folder when it loads the mod
-/mods/*/mod/gpui-kit.d.ts
-/mods/*/mod/jsconfig.json
+# herdr writes these into a mod folder when it loads the mod
+/mods/*/gpui-kit.d.ts
+/mods/*/jsconfig.json
 
 # Environment
 .env

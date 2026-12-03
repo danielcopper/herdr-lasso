@@ -160,17 +160,17 @@ test("check-private finds a name in a tracked file and in one git would track, i
   });
 });
 
-test("check-private finds a name in every mod's folder, whatever the mod, and in lib/", () => {
+test("check-private finds a name in every mod's folder, sources and tests, whatever the mod, and in lib/", () => {
   const { dir } = repoWith({
-    "mods/a/src/main.js": "// sample-user\n",
-    "mods/a/mod/main.js": "// sample-user\n",
-    "mods/b/tests/b.test.mjs": "// sample-user\n",
-    "mods/b/README.md": "sample-user\n",
+    "src/a/main.js": "// sample-user\n",
+    "mods/a/main.js": "// sample-user\n",
+    "tests/b/b.test.mjs": "// sample-user\n",
+    "mods/b/RECIPE.md": "sample-user\n",
     "lib/shared.js": "// sample-user\n",
   });
   cleaned(dir, () => {
     assert.deepEqual(findNames(dir, ["sample-user"]).hits, [
-      "lib/shared.js:1: sample-user", "mods/a/mod/main.js:1: sample-user", "mods/a/src/main.js:1: sample-user", "mods/b/README.md:1: sample-user", "mods/b/tests/b.test.mjs:1: sample-user",
+      "lib/shared.js:1: sample-user", "mods/a/main.js:1: sample-user", "mods/b/RECIPE.md:1: sample-user", "src/a/main.js:1: sample-user", "tests/b/b.test.mjs:1: sample-user",
     ]);
   });
 });
@@ -389,7 +389,7 @@ test("check-private's command checks the repository it lies in, wherever it is r
         other.git("commit", "-q", "-m", "feat: x");
         mkdirSync(join(own.dir, "scripts"));
         copyFileSync(SCRIPT, join(own.dir, "scripts/check-private.mjs"));
-        cpSync(resolve(here, "../mods/lasso/src"), join(own.dir, "mods/lasso/src"), { recursive: true });
+        cpSync(resolve(here, "../src/lasso"), join(own.dir, "src/lasso"), { recursive: true });
         const env = { ...process.env, HOME: home };
         delete env.CHECK_PRIVATE_REPO;
         const r = spawnSync(process.execPath, [QUIET, join(own.dir, "scripts/check-private.mjs")], { cwd: other.dir, encoding: "utf8", env });

@@ -1,11 +1,3 @@
-// Tests for how the repository holds its mods, each in mods/<name>/: that a
-// new mod folder builds, tests and lints with nothing else changed, that the
-// pre-commit hook formats a mod's Markdown but leaves its changelog to
-// release-please, that each mod has its own release, and the archive a
-// release attaches. They run the repository's scripts in throwaway copies in
-// the temporary folder. Run with `mise run test`, or from the repo root with
-// `node --test tests/mods.test.mjs`.
-
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -17,12 +9,9 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// The test runner's permission flags reach the node processes the scripts
-// start too, and with them node's warning about --allow-child-process.
+// The runner's permission flags reach the scripts' node processes, and with them node's --allow-child-process warning.
 const QUIET = "--disable-warning=SecurityWarning";
 
-// A folder in the temporary folder with the repository's `copied` files and
-// `files` (path → text).
 function scratch(copied, files = {}) {
   const dir = mkdtempSync(join(tmpdir(), "mods-"));
   const put = (name, text) => {
@@ -43,8 +32,7 @@ const cleaned = (dir, run) => {
     rmSync(dir, { recursive: true, force: true });
   }
 };
-// Without the test runner's NODE_TEST_CONTEXT, a test run started there
-// reports as its own.
+// With the runner's NODE_TEST_CONTEXT, a test run started here reports into the runner's.
 const runIn = (dir, program, args, env = {}) => {
   const all = { ...process.env, ...env };
   delete all.NODE_TEST_CONTEXT;
@@ -54,11 +42,11 @@ const runIn = (dir, program, args, env = {}) => {
 // A changelog as release-please writes it, which deno fmt would change.
 const CHANGELOG = "# Changelog\n\n## [0.1.0](https://github.com/sample-user/sample-repo/compare/empty-v0.0.1...empty-v0.1.0) (2026-01-01)\n\n\n### Features\n\n* **empty:** a thing\n";
 
-test("a new mod folder builds, tests twice and lints, with nothing outside it changed; a mod without tests fails the tests", () => {
+test("a new mod builds, tests twice and lints with the repository's scripts as they are; a mod without tests fails the tests", () => {
   const { dir } = scratch(["build.mjs", "scripts/test.sh", "deno.json"], {
-    "mods/empty/src/main.js": "export default class Empty {}\n",
-    "mods/empty/mod/mod.json": '{ "place": "none", "title": "Empty" }\n',
-    "mods/empty/tests/empty.test.mjs": [
+    "src/empty/main.js": "export default class Empty {}\n",
+    "mods/empty/mod.json": '{ "place": "none", "title": "Empty" }\n',
+    "tests/empty/empty.test.mjs": [
       'import { test } from "node:test";',
       'import assert from "node:assert/strict";',
       'import { resolve } from "node:path";',
@@ -68,24 +56,24 @@ test("a new mod folder builds, tests twice and lints, with nothing outside it ch
       "",
     ].join("\n"),
     "mods/empty/CHANGELOG.md": CHANGELOG,
-    "mods/empty/README.md": "# Empty\n\nA mod that does nothing.\n",
+    "mods/empty/RECIPE.md": "# Empty\n\nA mod that does nothing.\n",
   });
   cleaned(dir, () => {
     const built = runIn(dir, process.execPath, [QUIET, "build.mjs"]);
     assert.equal(built.status, 0, built.stderr);
-    assert.ok(existsSync(join(dir, "mods/empty/mod/main.js")), "mods/empty/mod/main.js built");
+    assert.ok(existsSync(join(dir, "mods/empty/main.js")), "mods/empty/main.js built");
     const checked = runIn(dir, process.execPath, [QUIET, "build.mjs", "--check"]);
-    assert.deepEqual([checked.status, checked.stdout], [0, "build.mjs: mods/empty/mod/main.js fresh\n"], checked.stderr);
+    assert.deepEqual([checked.status, checked.stdout], [0, "build.mjs: mods/empty/main.js fresh\n"], checked.stderr);
     const tested = runIn(dir, "bash", ["scripts/test.sh", "--test-reporter=tap"], { NODE_OPTIONS: QUIET });
     assert.equal(tested.status, 0, tested.stdout + tested.stderr);
-    assert.match(tested.stdout, /^test: mods\/empty against mods\/empty\/mod\/main\.js$/m);
-    assert.match(tested.stdout, /^test: mods\/empty against mods\/empty\/src\/main\.js$/m);
-    assert.deepEqual(tested.stdout.match(/^ok \d+ - empty: .*$/gm), ["ok 1 - empty: mods/empty/mod/main.js", "ok 1 - empty: mods/empty/src/main.js"], tested.stdout);
+    assert.match(tested.stdout, /^test: empty against mods\/empty\/main\.js$/m);
+    assert.match(tested.stdout, /^test: empty against src\/empty\/main\.js$/m);
+    assert.deepEqual(tested.stdout.match(/^ok \d+ - empty: .*$/gm), ["ok 1 - empty: mods/empty/main.js", "ok 1 - empty: src/empty/main.js"], tested.stdout);
     const linted = runIn(dir, "deno", ["fmt", "--check"]);
     assert.equal(linted.status, 0, linted.stdout + linted.stderr);
-    rmSync(join(dir, "mods/empty/tests"), { recursive: true });
+    rmSync(join(dir, "tests/empty"), { recursive: true });
     const untested = runIn(dir, "bash", ["scripts/test.sh"], { NODE_OPTIONS: QUIET });
-    assert.deepEqual([untested.status, untested.stderr], [1, "test: mods/empty has no tests/*.test.mjs\n"]);
+    assert.deepEqual([untested.status, untested.stderr], [1, "test: mods/empty has no tests/empty/*.test.mjs\n"]);
   });
 });
 
@@ -121,13 +109,14 @@ test("each mod has a release of its own: its version and changelog in its folder
   }
 });
 
-test("a mod's release archive holds the folder herdr loads as the tag has it, under the mod's name, and is named after the tag, with its checksum", () => {
+test("a mod's release archive holds its mod folder as the tag has it, under the mod's name, and is named after the tag, with its checksum", () => {
   const { dir, put } = scratch(["scripts/pack.sh"], {
-    "mods/empty/mod/main.js": "export default class Empty {}\n",
-    "mods/empty/mod/mod.json": "{}\n",
-    "mods/empty/src/main.js": "export default class Empty {}\n",
+    "mods/empty/main.js": "export default class Empty {}\n",
+    "mods/empty/mod.json": "{}\n",
     "mods/empty/CHANGELOG.md": CHANGELOG,
-    "mods/other/mod/main.js": "export default class Other {}\n",
+    "src/empty/main.js": "export default class Empty {}\n",
+    "tests/empty/empty.test.mjs": "\n",
+    "mods/other/main.js": "export default class Other {}\n",
   });
   const out = mkdtempSync(join(tmpdir(), "mods-out-"));
   cleaned(out, () =>
@@ -135,17 +124,17 @@ test("a mod's release archive holds the folder herdr loads as the tag has it, un
       const env = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "s", GIT_AUTHOR_EMAIL: "s@users.noreply.github.com", GIT_COMMITTER_NAME: "s", GIT_COMMITTER_EMAIL: "s@users.noreply.github.com" };
       const git = (...args) => assert.equal(runIn(dir, "git", args, env).status, 0, `git ${args.join(" ")}`);
       git("init", "-q");
-      git("add", "--", "mods");
+      git("add", "--", "mods", "src", "tests");
       git("commit", "-q", "-m", "feat: x");
       git("tag", "-a", "-m", "empty v0.1.0", "empty-v0.1.0");
-      put("mods/empty/mod/main.js", "changed after the tag\n");
-      put("mods/empty/mod/jsconfig.json", "{}\n");
+      put("mods/empty/main.js", "changed after the tag\n");
+      put("mods/empty/jsconfig.json", "{}\n");
       const packed = runIn(dir, "bash", ["scripts/pack.sh", "empty-v0.1.0", out], env);
       assert.equal(packed.status, 0, packed.stderr);
       assert.deepEqual(readdirSync(out).sort(), ["herdr-mods-empty-v0.1.0.tar.gz", "herdr-mods-empty-v0.1.0.tar.gz.sha256"]);
       const archive = join(out, "herdr-mods-empty-v0.1.0.tar.gz");
       const listed = runIn(out, "tar", ["-tzf", archive]);
-      assert.deepEqual(listed.stdout.split("\n").filter(Boolean).sort(), ["empty/", "empty/main.js", "empty/mod.json"]);
+      assert.deepEqual(listed.stdout.split("\n").filter(Boolean).sort(), ["empty/", "empty/CHANGELOG.md", "empty/main.js", "empty/mod.json"]);
       assert.equal(runIn(out, "tar", ["-xzOf", archive, "empty/main.js"]).stdout, "export default class Empty {}\n", "as the tag has it");
       const sum = createHash("sha256").update(readFileSync(archive)).digest("hex");
       assert.equal(readFileSync(`${archive}.sha256`, "utf8"), `${sum}  herdr-mods-empty-v0.1.0.tar.gz\n`);

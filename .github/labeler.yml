@@ -3,8 +3,8 @@
 area:mod:
   - changed-files:
       - any-glob-to-any-file:
-          - 'mods/*/src/**'
-          - 'mods/*/mod/**'
+          - 'src/**'
+          - 'mods/**'
           - 'lib/**'
           - 'build.mjs'
 
@@ -12,7 +12,6 @@ area:tests:
   - changed-files:
       - any-glob-to-any-file:
           - 'tests/**'
-          - 'mods/*/tests/**'
 
 area:ci:
   - changed-files:

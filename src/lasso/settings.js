@@ -8,7 +8,7 @@ import { BoardError, MOD, isObject, isText } from "./shared.js";
 
 export const SETTINGS_FILE = `${MOD}/settings.json`;
 export const settingsFileIn = (appHome) => `${appHome}/${SETTINGS_FILE}`;
-// Users have the built main.js, which carries src/main.js's header.
+// Users have the built main.js, which carries src/lasso/main.js's header.
 export const FORM_HEADER_FILE = `~/.config/herdr-app/mods/${MOD}/main.js`;
 
 export const pathText = (path) => `„${path.join(".")}“`;

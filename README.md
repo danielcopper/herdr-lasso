@@ -15,8 +15,7 @@ Mods for the [herdr](https://herdr.dev) desktop app, each in its own folder with
 | ----- | ---------------------------------------------------------------------------- | ------------- |
 | lasso | your GitHub and Azure DevOps work as a board, with the sessions on each item | `mods/lasso/` |
 
-A mod's `mod/` folder is exactly what herdr loads; its release, tagged `<mod>-v<version>`, attaches that folder as
-`herdr-mods-<mod>-v<version>.tar.gz`. Everything below but "Develop" is about lasso.
+Everything below but "Develop" and "License" is about lasso.
 
 lasso is a mod for the [herdr](https://herdr.dev) desktop app: a board of your own work, read from GitHub and Azure
 DevOps with `gh` and `az`, and the agent sessions that work on each item.
@@ -46,9 +45,8 @@ works" says where), and needs for each source its command line tool, logged in:
 
 The board runs them by the path your shell gives, so a `gh` or `az` from Homebrew or mise is found.
 
-1. Copy the `lasso/` folder of a release's archive (`herdr-mods-lasso-v<version>.tar.gz`), or a checkout's
-   `mods/lasso/mod/`, to `~/.config/herdr-app/mods/lasso/`. The folder is all herdr loads: the built `main.js`,
-   `mod.json` and `refresh.svg`.
+1. Copy the `lasso/` folder of a release's archive, or a checkout's `mods/lasso/`, to `~/.config/herdr-app/mods/lasso/`.
+   herdr loads its built `main.js`, `mod.json` and `refresh.svg`; the recipe, changelog and version file come along.
 2. Write the settings file, `~/.config/herdr-app/lasso/settings.json` (below). Without it the board says where it goes
    and how to begin it.
 3. Open the board in a tab: `herdr-app do tab.new --name Board --mod lasso`, or bind that command to a key in
@@ -104,8 +102,8 @@ file for one GitHub user and two Azure projects:
 ```
 
 Every field, its default and the older forms the board still names are described in the header of `main.js` (in
-`mods/lasso/mod/main.js`, and in `mods/lasso/src/main.js` for developers). A GitHub-only or Azure-only file leaves the
-other source out.
+`mods/lasso/main.js`, and in `src/lasso/main.js` for developers). A GitHub-only or Azure-only file leaves the other
+source out.
 
 ## How it works
 
@@ -118,9 +116,9 @@ area: a stack in the layout with the shown tab's content and a block of the lass
 (`{ "layer": true }`). The board layer is found by that shape, not by ids. Something else shows the layer's board, a key
 or another mod: it switches the stack to the board (`layout.select`) and sends the board its focus command
 (`lasso.focus`), which herdr hands only to a copy that shows. Whenever the board comes to show, there or in a Board tab,
-it takes the keyboard where the one rule for it says (the comment above `takeKeyboard` in `mods/lasso/src/main.js`). On
-the layer, the tab's content comes back, with the keyboard, on `Esc` when the board has nothing else to close (details,
-a notice, the filter), on `Enter` to an item's session, and when the focus moves to another space, tab or pane, for
+it takes the keyboard where the one rule for it says (the comment above `takeKeyboard` in `src/lasso/main.js`). On the
+layer, the tab's content comes back, with the keyboard, on `Esc` when the board has nothing else to close (details, a
+notice, the filter), on `Enter` to an item's session, and when the focus moves to another space, tab or pane, for
 example to the agent the board just started; a new program in the same pane keeps the board. Any click outside the board
 (the tab bar, the sidebar, the right panel; any mouse button), pressed and released within 8 px, brings the tab's
 content back, while a press that turns into a drag (a divider, a tab) keeps the board; a herdr before 0.1.18 brings the
@@ -158,16 +156,16 @@ backlog order (the order field its backlog configuration names: Stack Rank, or B
 a value after the rest by id; where the configuration cannot be read, a warning says so and they go by id. "N Stories"
 above them counts every story row, those from other sprints too. It holds the work items of the sprint in the team's
 area paths ("Bereichspfad"), and its tasks are the work items of the types the taskboard's columns map. What it reads
-per refresh, the header of `mods/lasso/src/main.js` says, and makeAzure (in `mods/lasso/src/sources/azure/index.js`)
-what it keeps; `r` reads the team's sprint, area paths, columns, backlog configuration and settings again. The command
-menu's "Sprint wählen…", or a click on the sprint's name above the stories, opens a picker of the team's sprints, past,
-current and future, in Azure's order, each with its dates; the current one is marked "aktuell", and marked as the picker
-opens. It filters and moves as the command menu does, and `Enter` or a click shows the sprint picked. A sprint other
-than the current one says "nicht aktuell" beside its name, and the menu's "Aktueller Sprint" goes back. The choice is
-the Sprint view's while the board runs and is stored nowhere, so after a restart the Sprint shows the current sprint
-again. A refresh keeps it; `r` reads the team's sprints again too, and where the team no longer has the chosen one, the
-Sprint shows the current one (or that none runs) and says so. Where the team has no sprint running, the Sprint says
-"kein laufender Sprint" in place of a sprint's name and draws no taskboard; the picker opens there the same way, with no
+per refresh, the header of `src/lasso/main.js` says, and makeAzure (in `src/lasso/sources/azure/index.js`) what it
+keeps; `r` reads the team's sprint, area paths, columns, backlog configuration and settings again. The command menu's
+"Sprint wählen…", or a click on the sprint's name above the stories, opens a picker of the team's sprints, past, current
+and future, in Azure's order, each with its dates; the current one is marked "aktuell", and marked as the picker opens.
+It filters and moves as the command menu does, and `Enter` or a click shows the sprint picked. A sprint other than the
+current one says "nicht aktuell" beside its name, and the menu's "Aktueller Sprint" goes back. The choice is the Sprint
+view's while the board runs and is stored nowhere, so after a restart the Sprint shows the current sprint again. A
+refresh keeps it; `r` reads the team's sprints again too, and where the team no longer has the chosen one, the Sprint
+shows the current one (or that none runs) and says so. Where the team has no sprint running, the Sprint says "kein
+laufender Sprint" in place of a sprint's name and draws no taskboard; the picker opens there the same way, with no
 sprint marked "aktuell" (it marks the next sprint to start, else the last one that ended), a sprint picked shows, and
 "Aktueller Sprint" is not offered; the first refresh on the day a sprint starts shows that sprint as the team's current
 one.
@@ -276,7 +274,7 @@ reads them, as switches) and limit, its PR tab's name and repos (all of the owne
 each time the page opens, in a list opened with `Enter` like the repo menu), and the PR sections all GitHub PR tabs
 share: added from "Alle offenen", "Mir zugewiesen" (`assignee:@me`), "Niemandem zugewiesen" (`no:assignee`) or written
 by hand, and the searches' limit. An Azure context holds its teams, each with its Sprint and Backlog as switches, and
-its PR tab as it comes with the project. Reading costs what the header of `mods/lasso/src/main.js` says under "Calls"; a
+its PR tab as it comes with the project. Reading costs what the header of `src/lasso/main.js` says under "Calls"; a
 render reads nothing.
 
 ### Reading and the saved state
@@ -330,7 +328,7 @@ names the keys of what shows, and `:`, each key once: while the details panel ha
 keys that still act there. It leaves out the moves (`h/j/k/l`, `ctrl-d/u`, `gg/G`), `/`, which the filter field shows,
 and `z`: a description's fold says "… mehr (z)", a Sprint's story fold is named only in the command menu, and an Issues
 tab's group fold there and, on a folded group's row, as `Enter` "aufklappen". The keys of the board's actions, the hint
-line and the menu read one action table, `mods/lasso/src/commands.js`, so each runs the same code.
+line and the menu read one action table, `src/lasso/commands.js`, so each runs the same code.
 
 ### Moving and changing items
 
@@ -404,8 +402,8 @@ its value by the field's kind: a single-select option as a chip in its color, an
 ("3.12.", its year where it is not this one), a text, the assignees, the labels as chips, the milestone as a chip, the
 repo, the parent's title, the sub-issues done of all ("15/22", as a swimlane names them), the issue type as a chip and
 how many pull requests are linked; nothing for no value. Each field's head and cells are as wide as its kind takes
-(`FIELD_W` in `mods/lasso/src/ui/shapes/table.js`), and a longer value is cut. Where the fields do not fit and the table
-has room beside the title, the title keeps its 200 pixels on the left and the other fields scroll sideways as one, their
+(`FIELD_W` in `src/lasso/ui/shapes/table.js`), and a longer value is cut. Where the fields do not fit and the table has
+room beside the title, the title keeps its 200 pixels on the left and the other fields scroll sideways as one, their
 heads with them: `h/l` and the left and right arrows by a field, Shift with the wheel or a sideways wheel by its move,
 up to where the last field ends at the right edge; a thin bar below the rows shows where they stand, a group row spans
 the table, and each view keeps its place while the board runs. A table with no room beside the title stays as before. A
@@ -438,7 +436,7 @@ it says "Karten nicht gelesen – r liest neu" (with swimlanes, its head "nicht 
 started before a column was hidden or shown draws the columns as they are set when it lands. A long column draws whole
 only the cards about what it shows, half its height above and below; every other card is an empty frame of the card's
 height until the column scrolls near it: at once by the wheel or a key, within a tenth of a second by the scrollbar's
-thumb, wherever the pointer is released (`mods/lasso/src/ui/band.js`); a table and an Issues tab draw their rows so, the
+thumb, wherever the pointer is released (`src/lasso/ui/band.js`); a table and an Issues tab draw their rows so, the
 others as empty frames of their height until the list scrolls near them. herdr before 0.1.18 tells a mod no scroll
 position; there every card and row draws whole.
 
@@ -446,7 +444,7 @@ A click on a card or a list's row selects it; a click on one you chose (clicked 
 dragged onto another column; not one the board selected by itself) opens its details. Where the board selects another
 item by itself (a refresh, the filter, a hidden column), open details close; a move onto an empty column closes them
 too. The details take a third of the board's width, half of it beside a single column, but never less than 420 or more
-than 720 pixels (detailWidth in `mods/lasso/src/ui/helpers.js` has the rule).
+than 720 pixels (detailWidth in `src/lasso/ui/helpers.js` has the rule).
 
 ### PR tabs
 
@@ -545,8 +543,8 @@ fixture's does: "Zu prüfen" (review asked of you), "Meine" (opened by you) and 
 reviewed and did not open, `reviewed-by:@me -author:@me`): GitHub drops a review request once the review is given, so
 without it a reviewed pull request would leave the list. A pull request that asks your review again shows in "Zu
 prüfen", the first section that finds it. A settings file without that search keeps working and shows no reviewed pull
-requests. Without the login gh runs as, nothing is marked but "ungelesen". The header of `mods/lasso/src/main.js` says
-how many of GitHub's points and REST requests an hour the list's requests cost.
+requests. Without the login gh runs as, nothing is marked but "ungelesen". The header of `src/lasso/main.js` says how
+many of GitHub's points and REST requests an hour the list's requests cost.
 
 ### Cards
 
@@ -591,8 +589,8 @@ on the theme's `selected`, copper's blue step for it, and a column a card is dra
 the accent border. A theme without those colors (catppuccin-mocha) draws in its red, green, yellow, blue, violet and
 teal, an issue type's or a priority's orange as yellow, the mark on a pull request in its foreground, with its colors at
 a low alpha under chips and heads, a selected card or row on a tint of the accent, so its chips stay readable, and a
-column a card is dragged over on the theme's `selected`. `mods/lasso/src/ui/tones.js` holds the label and type colors,
-which theme takes which colors, the selected background and how strong the tints are.
+column a card is dragged over on the theme's `selected`. `src/lasso/ui/tones.js` holds the label and type colors, which
+theme takes which colors, the selected background and how strong the tints are.
 
 ### The details panel and related items
 
@@ -604,20 +602,20 @@ card shows; the first 50, with "erste 50 von N" where it has more) and the pull 
 keyword or by hand in its Development sidebar, open, merged or closed ("VERKNÜPFTE PRS", where it has any), each with
 its key, title and state, a closed or merged one dimmed, a draft marked, and how many GitHub sent without access. The
 details of an Azure work item, on the Sprint and on the Backlog, show the same: its description formatted from its HTML,
-keeping only plain formatting tags (`mods/lasso/src/description.js` lists them and says why; any other tag goes and its
-text stays, a `<pre>` shows as code that wraps), its parent ("ÜBERGEORDNET") and its children ("UNTERAUFGABEN", each
-with its state, a done one dimmed, and how many the query did not find; one query reads both) and the pull requests
-linked to it, each by its id only ("!57 Pull Request"): reading a pull request's title and state would cost an az call
-each. A description's images are never loaded: herdr's TextView would fetch them from wherever the text points. A
-Markdown image `![alt](url)`, and an `<img>` tag in Markdown or HTML, show as a link "Bild: alt" to an http or https URL
-(the text alone for any other). An image by reference shows as a link "Bild: alt" where it names its reference and that
-is defined (`![alt][ref]`), else as text (`![alt][]`, `![ref]`). A link opens in the browser, http and https only.
+keeping only plain formatting tags (`src/lasso/description.js` lists them and says why; any other tag goes and its text
+stays, a `<pre>` shows as code that wraps), its parent ("ÜBERGEORDNET") and its children ("UNTERAUFGABEN", each with its
+state, a done one dimmed, and how many the query did not find; one query reads both) and the pull requests linked to it,
+each by its id only ("!57 Pull Request"): reading a pull request's title and state would cost an az call each. A
+description's images are never loaded: herdr's TextView would fetch them from wherever the text points. A Markdown image
+`![alt](url)`, and an `<img>` tag in Markdown or HTML, show as a link "Bild: alt" to an http or https URL (the text
+alone for any other). An image by reference shows as a link "Bild: alt" where it names its reference and that is defined
+(`![alt][ref]`), else as text (`![alt][]`, `![ref]`). A link opens in the browser, http and https only.
 
 A description taller than about 12 lines shows folded to that height with "… mehr (z)" ("(z)" where `z` folds it then);
 `z` or a click unfolds it and folds it again. `z` folds what is where the keyboard is: the description while the details
 panel has it, and while the board has it the Sprint's story or the Issues tab's group there, the description on a view
 that folds nothing of its own (an Issues tab showing one repo alone among them). What reading them costs and what a
-refresh keeps of them, the header of `mods/lasso/src/main.js` says; `r` reads them again while they are open.
+refresh keeps of them, the header of `src/lasso/main.js` says; `r` reads them again while they are open.
 
 While they show, or the details list a session (on any item), `Tab` moves the keyboard into the details panel and back
 (`Esc` gives it back too; elsewhere, and while the filter is typed, `Tab` stays herdr's): there `j/k` walk those lines,
@@ -655,7 +653,7 @@ folder of the repo chosen under "Repo" (where it lies: "Repos auf diesem Rechner
 message the settings file sets (`/implement <n>`, `/pr-review <n>` for a pull request) and makes its own worktree. In
 the start dialog `Enter` starts the session from every field. The first message grows with its text up to six lines and
 then scrolls (`PageUp`/`PageDown`, herdr's own keys there); shift-`Enter` breaks the line. The board binds `Enter` in
-the message's own key context (why: the comment above `MESSAGE_KEYS` in `mods/lasso/src/ui/modals/start.js`); a load of
+the message's own key context (why: the comment above `MESSAGE_KEYS` in `src/lasso/ui/modals/start.js`); a load of
 `keys.json` drops that binding and the board's `Tab` and shift-`Tab`, so until the board binds its keys again those keys
 in the dialog's text fields are herdr's own (in the message they indent and outdent). The first `Enter` in the message
 after such a load binds them again and puts the message back as it was before that `Enter`. Where that `Enter` put in
@@ -686,30 +684,30 @@ read, and stay where they cannot be. A listing that fails says why in the field;
 read is named, and so is a repo whose remotes git did not read; where no folder is set the dialog says what to set in
 the settings file, and where nothing is listed it names where the folders are set; with no repo listed it starts
 nothing. In the start dialog and the create dialog `Tab` and shift-`Tab` move between the fields, from the message or
-title too: the board binds them in its own key context (the comment above `BOARD_KEYS` in `mods/lasso/src/main.js`). The
-tab is named after the item (`tender#2845 …`, `AB#456 …` for a work item), which is one way the board finds it again.
-The details' "SITZUNG" lists every session of the item, the sure ones (a dot in their agent's status color, and that
-status) before the likely ones (a ring and "Kandidat"), one per place with every reason it was found by; a click, or
-`Enter` on its line in the details panel, goes there (its space, tab and pane). Sure: the item's key (`tender#3000`,
-`AB#101`, `!57`; on GitHub also with its repo's owner, `owner/tender#3000`, the only key that names an item of a foreign
-repo) in a space's, tab's or pane's name, or a bare `#3000` there in a folder of the item's repo; on GitHub its number
-in the branch of any terminal in a folder of its repo (a part that starts with `3000-`, or a last part `3000`; a pull
-request's own head branch) or in a worktree's folder below `<repo>.worktrees/` (its first two parts there); the name of
-a Claude Code session running on this machine that names the item so. Likely: an open task in such a session's task
-list, or a terminal's title, that names it so. A number stands alone (`#12` is not in `#123`), and an Azure work item
-counts only by its whole key. A Claude session shows in the pane whose terminal runs its process or one of that
-process's parents; else, where it is the only Claude session in its folder not found by its process, in the one pane on
-this machine in that folder whose agent reports itself as Claude Code and runs no other session; where neither is found,
-it is listed with "kein Terminal gefunden". A Claude session in no terminal shows the status Claude Code writes (busy
-and shell: "arbeitet", waiting: "wartet auf dich", idle: "bereit"); one in a pane shows that pane's, like any place, and
-Claude Code's where the pane has none. "SITZUNG" names a status Claude Code does not write. The board reads the files of
-the sessions whose process runs (`~/.claude/sessions/<pid>.json`, or under `CLAUDE_CONFIG_DIR`; never the `.key` files
+title too: the board binds them in its own key context (the comment above `BOARD_KEYS` in `src/lasso/main.js`). The tab
+is named after the item (`tender#2845 …`, `AB#456 …` for a work item), which is one way the board finds it again. The
+details' "SITZUNG" lists every session of the item, the sure ones (a dot in their agent's status color, and that status)
+before the likely ones (a ring and "Kandidat"), one per place with every reason it was found by; a click, or `Enter` on
+its line in the details panel, goes there (its space, tab and pane). Sure: the item's key (`tender#3000`, `AB#101`,
+`!57`; on GitHub also with its repo's owner, `owner/tender#3000`, the only key that names an item of a foreign repo) in
+a space's, tab's or pane's name, or a bare `#3000` there in a folder of the item's repo; on GitHub its number in the
+branch of any terminal in a folder of its repo (a part that starts with `3000-`, or a last part `3000`; a pull request's
+own head branch) or in a worktree's folder below `<repo>.worktrees/` (its first two parts there); the name of a Claude
+Code session running on this machine that names the item so. Likely: an open task in such a session's task list, or a
+terminal's title, that names it so. A number stands alone (`#12` is not in `#123`), and an Azure work item counts only
+by its whole key. A Claude session shows in the pane whose terminal runs its process or one of that process's parents;
+else, where it is the only Claude session in its folder not found by its process, in the one pane on this machine in
+that folder whose agent reports itself as Claude Code and runs no other session; where neither is found, it is listed
+with "kein Terminal gefunden". A Claude session in no terminal shows the status Claude Code writes (busy and shell:
+"arbeitet", waiting: "wartet auf dich", idle: "bereit"); one in a pane shows that pane's, like any place, and Claude
+Code's where the pane has none. "SITZUNG" names a status Claude Code does not write. The board reads the files of the
+sessions whose process runs (`~/.claude/sessions/<pid>.json`, or under `CLAUDE_CONFIG_DIR`; never the `.key` files
 beside them) and, where `ps` runs, is Claude Code's by `ps`'s name for it (`claude`, `claude.exe`, a version number as
 the native install's binary is named, or node's with Claude Code in its arguments; "SITZUNG" names a file of another
 program's process, and without `ps` that every file is taken unchecked), `ps`'s processes and those sessions' task lists
 (`tasks/session-<the id's first eight characters>/`) with sh, off the draw (when, and what it costs: the header of
-`mods/lasso/src/main.js`); a draw looks each card up in an index it makes once. A file it cannot read, or not in the
-shape Claude Code writes, is left out, as is the rest of an output herdr cut short, and "SITZUNG" says so.
+`src/lasso/main.js`); a draw looks each card up in an index it makes once. A file it cannot read, or not in the shape
+Claude Code writes, is left out, as is the rest of an output herdr cut short, and "SITZUNG" says so.
 
 ### Status changes and assignees
 
@@ -758,49 +756,49 @@ start holds it, or the file's whole `start`; the rest of `sources.azure` is read
 
 ## Develop
 
-Clone to `~/Repos/herdr-mods` (or anywhere) and link herdr's mod folder to a mod's `mod/` folder in the checkout:
+Clone to `~/Repos/herdr-mods` (or anywhere) and link herdr's mod folder to the checkout's:
 
 ```sh
 git clone https://github.com/danielcopper/herdr-mods ~/Repos/herdr-mods
-ln -s ~/Repos/herdr-mods/mods/lasso/mod ~/.config/herdr-app/mods/lasso
+ln -s ~/Repos/herdr-mods/mods/lasso ~/.config/herdr-app/mods/lasso
 cd ~/Repos/herdr-mods && mise run setup
 ```
 
-- **Layout**: each mod is a folder `mods/<name>/`: its modules in `src/` (`main.js` the entry), the folder herdr loads
-  in `mod/`, its tests in `tests/`, its `RECIPE.md`, and the `version.txt` and `CHANGELOG.md` release-please writes.
-  `lib/` holds the modules more than one mod imports. A new mod is a new folder in `mods/` and a package in
-  `release-please-config.json`; the build, the tests, the checks, the hooks and the release take it up from there.
+- **Layout**: a mod `<name>` is its mod folder `mods/<name>/`, exactly the folder herdr loads (the built `main.js`,
+  `mod.json`, its assets, `RECIPE.md`, and the `version.txt` and `CHANGELOG.md` release-please writes), its modules in
+  `src/<name>/` (`main.js` the entry) and its tests in `tests/<name>/`. A new mod is these three folders and a package
+  in `release-please-config.json`; the build, the tests, the checks, the hooks and the release take it up from there.
 - **Setup** `mise run setup`: the tools `mise.toml` pins, and `core.hooksPath .githooks` (the pre-commit hook formats
   staged Markdown with deno, but not a mod's `CHANGELOG.md`, which is release-please's).
-- **Build** `mise run build` (without mise, `node build.mjs`): a mod is written as modules in its `src/` and built, with
-  the `lib/` modules it imports, into the one file herdr loads, `mods/<name>/mod/main.js`; commit both. The build writes
-  nothing unless every mod builds. `mise run build:check` (`node build.mjs --check`) writes nothing and fails where a
-  mod's `main.js` is not its fresh build. The header of `build.mjs` says how and why, and the rules it enforces for the
+- **Build** `mise run build` (without mise, `node build.mjs`): a mod is written as modules in `src/<name>/` and built,
+  with the `lib/` modules it imports, into the one file herdr loads, `mods/<name>/main.js`; commit both. The build
+  writes nothing unless every mod builds. `mise run build:check` (`node build.mjs --check`) writes nothing and fails
+  where a mod's `main.js` is not its fresh build. The header of `build.mjs` says why, and the rules it enforces for the
   modules.
 - **Test** `mise run test` (`scripts/test.sh`): the repository's tests in `tests/` (the build, check-private, and how
-  the repository holds its mods: a new mod folder, the pre-commit hook, the releases and their archive), then each mod's
-  tests in `mods/<name>/tests/` twice, against its `mod/main.js` and against its `src/main.js` (a module that uses a
+  the repository holds its mods: a new mod, the pre-commit hook, the releases and their archive), then each mod's tests
+  in `tests/<name>/` twice, against its `mods/<name>/main.js` and against its `src/<name>/main.js` (a module that uses a
   name it does not import fails only there); a mod without tests fails. They run under node's permission model: reads
   only in the repo and the temporary folder, writes only in the temporary folder. `mise run test --test-name-pattern=UI`
-  runs those whose name matches; without mise, `node --test mods/lasso/tests/lasso.test.mjs` from the repo runs one
-  file. lasso's tests check that `main.js` is built from its sources, the board's data functions and its key paths
-  through a fake herdr, against sample answers of gh, GitHub and az; the test file's header says which answers are
-  recorded, which built by hand and which written from the documentation.
+  runs those whose name matches; without mise, `node --test tests/lasso/lasso.test.mjs` from the repo runs one file.
+  lasso's tests check the board's data functions and its key paths through a fake herdr, against sample answers of gh,
+  GitHub and az; the test file's header says which answers are recorded, which built by hand and which written from the
+  documentation.
 - **Lint** `mise run lint`: the Markdown formatting (`deno fmt --check`).
 - **Gate** `mise run gate`: what CI runs, one after the other: the build check, the tests, the Markdown check and
   gitleaks over the history.
 - **Release**: release-please, one package per mod in `release-please-config.json`; a mod's release is tagged
-  `<mod>-v<version>` and attaches `herdr-mods-<mod>-v<version>.tar.gz`, the mod's `mod/` folder as the tag holds it, as
-  `<mod>/`, with its `.sha256`.
-- **Private names** `mise run check-private`: fails where the repository, any mod's folder included, names one of these
-  values of your own settings file for lasso: a GitHub owner, a hidden repo, a name a PR section's search qualifies by
-  (`org:`, `repo:`, `user:`, `team:`, `author:` …), the Azure organisation, a project or team, a repo folder (not one of
-  a single part below the home, such as `~/Repos`), a repo or its checkout, a machine. It looks in the files git tracks
-  or would track, the index, every commit no remote has (its files and message), every local annotated tag's message,
-  and the names of the local branches and tags, each value also URL-encoded and with `+` for a space. The repository's
-  own owner, a bare handle in `.github/CODEOWNERS`, is left out. It reads the file as the board does, and refuses one
-  the board finds a problem in. Without the settings file too, it fails where a commit no remote has, by its author or
-  committer, or a local annotated tag, by its tagger, carries an e-mail address that is no GitHub noreply address
+  `<mod>-v<version>` and attaches `herdr-mods-<mod>-v<version>.tar.gz`, the mod folder as the tag holds it, as `<mod>/`,
+  with its `.sha256`.
+- **Private names** `mise run check-private`: fails where the repository names one of these values of your own settings
+  file for lasso: a GitHub owner, a hidden repo, a name a PR section's search qualifies by (`org:`, `repo:`, `user:`,
+  `team:`, `author:` …), the Azure organisation, a project or team, a repo folder (not one of a single part below the
+  home, such as `~/Repos`), a repo or its checkout, a machine. It looks in the files git tracks or would track, the
+  index, every commit no remote has (its files and message), every local annotated tag's message, and the names of the
+  local branches and tags, each value also URL-encoded and with `+` for a space. The repository's own owner, a bare
+  handle in `.github/CODEOWNERS`, is left out. It reads the file as the board does, and refuses one the board finds a
+  problem in. Without the settings file too, it fails where a commit no remote has, by its author or committer, or a
+  local annotated tag, by its tagger, carries an e-mail address that is no GitHub noreply address
   (`…@users.noreply.github.com`). The pre-push hook runs it before every push; CI has no settings file and does not run
   it. Test data uses sample names (`sample-user`, `sample-org`, `Example Project`); the exceptions are the maintainer's
   public repos `tender` and `atlas`, and public URLs (`rommapp/romm`, `libretro/ps2`) in the tests that parse remotes.

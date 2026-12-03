@@ -9,14 +9,15 @@ term where the board shows one. The decisions behind them are in the issues.
 ### The collection
 
 **Mod**:\
-One herdr mod of this repository, in its **mod folder** `mods/<name>/` with its sources (`src/`), its tests, its version
-and its changelog, released on its own as `<name>-v<version>`.\
+One herdr mod of this repository, with its own version and releases: its **mod folder**, its modules in `src/<name>/`
+and its tests in `tests/<name>/`.\
 _Avoid_: plugin, package
 
-**Load folder**:\
-A mod's `mods/<name>/mod/`: exactly the folder herdr loads (the built `main.js`, `mod.json` and what they use), which a
-link in `~/.config/herdr-app/mods/` and the release archive point to.\
-_Avoid_: dist, output folder
+**Mod folder**:\
+A mod's `mods/<name>/`: exactly the folder herdr loads (the built `main.js`, `mod.json`, its assets and `RECIPE.md`),
+with the `version.txt` and `CHANGELOG.md` release-please writes there; a link in `~/.config/herdr-app/mods/` and the
+release archive point to it.\
+_Avoid_: load folder, dist, output folder
 
 **Library** (`lib/`):\
 The modules more than one mod imports. The build puts those a mod imports into that mod's built `main.js`.\
@@ -157,4 +158,4 @@ The line at the bottom that names the keys of what shows.
 
 **Command menu**:\
 The menu `:` opens: every action that can run now, under a heading for what it acts on. The keys, the hint line and the
-menu read one **action table** (`mods/lasso/src/commands.js`).
+menu read one **action table** (`src/lasso/commands.js`).

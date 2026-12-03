@@ -1,4 +1,4 @@
-// Built from src/ by `mise run build`; edit the modules there, not this file.
+// Built from src/lasso/ by `mise run build`; edit the modules there, not this file.
 
 // The board: one's own work from GitHub (issues and pull requests on a
 // Projects v2 board, open pull requests) and Azure DevOps, as its settings
@@ -236,7 +236,7 @@ import { View, div, svg } from "gpui-kit";
 import { Input, InputState, Popup, ScrollHandle, TextView, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, focused, home, knownAgents, layout, machines, nextCommand, notify, panes, props, readTextFile, run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
 
-// ==== src/shared.js ====
+// ==== src/lasso/shared.js ====
 
 // What the board's modules share: its names, its error and how one is
 // shown, its lines for herdr's log, small checks and text helpers, an
@@ -471,7 +471,7 @@ export function ageLabel(iso, now) {
   return `${then.getDate()}.${then.getMonth() + 1}.`;
 }
 
-// ==== src/kinds/index.js ====
+// ==== src/lasso/kinds/index.js ====
 
 // View kinds, "<source> <layout>" (viewKind), and what the board shows for
 // a view of each: `shape`, how its data is drawn and walked (ui/shapes/),
@@ -506,7 +506,7 @@ export const KINDS = {
 // A view's entry in KINDS (null for a kind it does not have).
 export const kindOf = (view) => KINDS[viewKind(view)] ?? null;
 
-// ==== src/settings.js ====
+// ==== src/lasso/settings.js ====
 
 // The settings file: where it lies, how a path names a value in it and how
 // it is written: README, "How it works". A path names keys from the top, an
@@ -516,7 +516,7 @@ export const kindOf = (view) => KINDS[viewKind(view)] ?? null;
 
 export const SETTINGS_FILE = `${MOD}/settings.json`;
 export const settingsFileIn = (appHome) => `${appHome}/${SETTINGS_FILE}`;
-// Users have the built main.js, which carries src/main.js's header.
+// Users have the built main.js, which carries src/lasso/main.js's header.
 export const FORM_HEADER_FILE = `~/.config/herdr-app/mods/${MOD}/main.js`;
 
 export const pathText = (path) => `„${path.join(".")}“`;
@@ -620,7 +620,7 @@ export function sameAtPaths(then, now, changes, name, nameKeyAt) {
   return changes.every(([path]) => JSON.stringify(valueAt(before, path, nameKeyAt)) === JSON.stringify(valueAt(after, path, nameKeyAt)));
 }
 
-// ==== src/config.js ====
+// ==== src/lasso/config.js ====
 
 // The settings file (settings.js): reading it, what is wrong with it, and
 // the start settings for an item.
@@ -1143,7 +1143,7 @@ export function startSettings(config, view, repo) {
 
 export const repoExceptions = (config) => Object.entries(config.repos).filter(([, e]) => isText(e.checkout));
 
-// ==== src/sources/github-search.js ====
+// ==== src/lasso/sources/github-search.js ====
 
 // GitHub's search syntax for issues and pull requests, as docs.github.com
 // writes it ("Searching issues and pull requests", "Sorting search
@@ -1175,7 +1175,7 @@ export function searchTerms(text) {
   });
 }
 
-// ==== src/select.js ====
+// ==== src/lasso/select.js ====
 
 // What shows and what is selected, whatever a view's shape: the filter,
 // "nur meine", and keyboard movement over columns (a list is one column).
@@ -1393,7 +1393,7 @@ export function selectionInColumns(before, after, sel) {
   return { col, key: cards.length ? cards[Math.min(row, cards.length - 1)].key : null };
 }
 
-// ==== src/kinds/board.js ====
+// ==== src/lasso/kinds/board.js ====
 
 // A board's columns and cards: hidden columns, moves and their rollback,
 // where a card may go, and the columns as shown.
@@ -1611,7 +1611,7 @@ export function laneNavigate(columns, sel, dir) {
   return there.length ? { col: to, key: there[Math.min(row, there.length - 1)].key } : navigate(columns, sel, dir);
 }
 
-// ==== src/kinds/states.js ====
+// ==== src/lasso/kinds/states.js ====
 
 // A work item's state as the board shows it: its theme color, and whether
 // it counts as done.
@@ -1622,7 +1622,7 @@ export function laneNavigate(columns, sel, dir) {
 export const stateColor = (data, name) => data.meta.states.find((s) => s.name === name)?.color ?? "muted";
 export const stateDone = (data, name) => data.meta.states.find((s) => s.name === name)?.done === true;
 
-// ==== src/kinds/sprint.js ====
+// ==== src/lasso/kinds/sprint.js ====
 
 // A sprint's taskboard: its rows (one per story, one per task's parent
 // outside the sprint, and "Ohne Story" for tasks without a parent read),
@@ -1810,7 +1810,7 @@ export function startRow(rows, now) {
   return Math.max(ended, 0);
 }
 
-// ==== src/contexts.js ====
+// ==== src/lasso/contexts.js ====
 
 // The top bar's order of things: the contexts it switches between, grouped
 // by their source, the tabs of each, and the view a tab shows.
@@ -2019,7 +2019,7 @@ export function shownContextMoves(contexts, get, complete) {
   return { set, remove };
 }
 
-// ==== src/tools.js ====
+// ==== src/lasso/tools.js ====
 
 // Running gh and az: one run of a program, what a program that could not
 // run means, and finding each program by the path the person's shell gives
@@ -2217,7 +2217,7 @@ export async function call(tool, args, on, timeout, { write = false, paths = nul
   }
 }
 
-// ==== src/loading.js ====
+// ==== src/lasso/loading.js ====
 
 // How views load beyond one read: each view's last good data kept on disk
 // (the saved state, drawn at once after a restart), what a load draws before
@@ -2350,7 +2350,7 @@ export function readLabels(st, now) {
   return { reading: st.loading ? `lädt …${page}` : "", age: st.at ? `Stand ${sinceLabel(st.at, now)}` : "", unsaved: st.unsaved ?? "" };
 }
 
-// ==== src/actions/start.js ====
+// ==== src/lasso/actions/start.js ====
 
 const NAME_MAX = 60;
 
@@ -2578,7 +2578,7 @@ export function startCommand({ on, folder, argv, task, name, space, spaceName })
   return ["space.new", { name: spaceName, tab: name, machine: on ?? "", ...common }];
 }
 
-// ==== src/sessions.js ====
+// ==== src/lasso/sessions.js ====
 
 // Nothing here reads a file in a draw: Claude Code's files are read off it
 // (readClaudeSessions), and a draw builds one index (sessionIndex) that
@@ -3000,7 +3000,7 @@ export function secondEnter(index, item) {
   return listed.length ? { ask: listed } : { start: true };
 }
 
-// ==== src/sources/azure/common.js ====
+// ==== src/lasso/sources/azure/common.js ====
 
 // Azure DevOps, what its two team views and a work item's related items
 // share: states and their categories, what az's failures mean, how az is
@@ -3297,7 +3297,7 @@ export function checkStateResult(stdout, state) {
   if (!json || fieldOf(json, "State") !== state) throw failure("Azure hat den Status nicht bestätigt", { write: true, unclear: true });
 }
 
-// ==== src/kinds/backlog.js ====
+// ==== src/lasso/kinds/backlog.js ====
 
 // A team's backlog: its rows in backlog order, a state change laid over the
 // data, what a new work item may be, and the backlog's warnings.
@@ -3334,7 +3334,7 @@ export function backlogWarnings(data) {
   ];
 }
 
-// ==== src/sources/azure/sprint.js ====
+// ==== src/lasso/sources/azure/sprint.js ====
 
 // The Azure Sprint: its calls, what they answer, the sprint as the sprint
 // shape shows it (sprintBoard), a task's move on the taskboard, and the
@@ -3775,7 +3775,7 @@ export function sprintView(s) {
   };
 }
 
-// ==== src/sources/azure/backlog.js ====
+// ==== src/lasso/sources/azure/backlog.js ====
 
 // The Azure Backlog: its calls, what they answer, the backlog as the
 // backlog shape shows it (backlogList), a create and a parent link, and
@@ -4061,7 +4061,7 @@ export function backlogView(s) {
   };
 }
 
-// ==== src/sources/azure/related.js ====
+// ==== src/lasso/sources/azure/related.js ====
 
 // An Azure work item's related items (related.js says what they hold): its
 // description, its parent, its children and the pull requests linked to it,
@@ -4241,7 +4241,7 @@ export const azureRelated = (az) => ({
   load: (item, view) => loadAzureRelated(az, view.tab, item, view),
 });
 
-// ==== src/sources/azure/index.js ====
+// ==== src/lasso/sources/azure/index.js ====
 
 // The Azure source as the board uses it (makeAzure); its team views'
 // calls and data are in sprint.js and backlog.js, a work item's related
@@ -4430,7 +4430,7 @@ export function makeAzure(paths) {
   };
 }
 
-// ==== src/kinds/list.js ====
+// ==== src/lasso/kinds/list.js ====
 
 // A GitHub PR or Issues tab's repos: whose they are (repoOwnership), the
 // ones the settings file turns off (hideRepos, whose rows do not show), rows
@@ -4513,7 +4513,7 @@ export function repoSwitches(data, visible) {
   return [...found.filter((e) => !e.foreign), ...found.filter((e) => e.foreign), ...[...switches.values()].slice(found.length)];
 }
 
-// ==== src/kinds/fields.js ====
+// ==== src/lasso/kinds/fields.js ====
 
 // A GitHub project's fields as the board reads them: per kind of field, an
 // item's value of it, and items in a view's order, in the groups of its
@@ -4636,7 +4636,7 @@ export function viewOrder(entries, groups, sorts) {
   });
 }
 
-// ==== src/sources/github.js ====
+// ==== src/lasso/sources/github.js ====
 
 // GitHub: the queries for a Projects v2 project (its views and fields) and
 // a view's items, a pull request list, their parsing, the column mutation,
@@ -6257,14 +6257,14 @@ export function makeGithub(paths) {
   };
 }
 
-// ==== src/sources/index.js ====
+// ==== src/lasso/sources/index.js ====
 
 // The sources as the Board uses them, by id: each source's module makes its
 // own (makeGithub, makeAzure).
 
 export const makeSources = (paths) => ({ azure: makeAzure(paths), github: makeGithub(paths) });
 
-// ==== src/related.js ====
+// ==== src/lasso/related.js ====
 
 // The items related to an item, which the board reads when its details open
 // (on GitHub an issue's parent, its sub-issues and the pull requests linked
@@ -6410,7 +6410,7 @@ const cutNote = (section) => (section.cut ? ` · erste ${section.sent} von ${sec
 export const subIssuesHead = (item, section) => `UNTERAUFGABEN${item.sub ? ` · ${item.sub.done}/${item.sub.total}` : ""}${cutNote(section)}`;
 export const prsHead = (section) => `VERKNÜPFTE PRS${section.count === null ? "" : ` · ${section.count}`}${cutNote(section)}`;
 
-// ==== src/ui/layer.js ====
+// ==== src/lasso/ui/layer.js ====
 
 // The board layer: how the board finds the stack that shows it in place of
 // the shown tab's content, and how it shows that content again.
@@ -6483,7 +6483,7 @@ function leaveLayer(options) {
 // which have nothing to export, the block carries no `export` of its own.
 export const layers = { boardLayer, showTab, leaveLayer };
 
-// ==== src/ui/tones.js ====
+// ==== src/lasso/ui/tones.js ====
 
 // The tone (a theme name such as "ansi4" or "muted") a label's chip takes,
 // by its GitHub color's hue, and an issue type's, by its named color, with
@@ -6824,7 +6824,7 @@ export function typeTone(t, item) {
   return label ? hueTone(t, item.labelColors?.[label]) : "muted";
 }
 
-// ==== src/ui/helpers.js ====
+// ==== src/lasso/ui/helpers.js ====
 
 // Which tones and tints these helpers take: tones.js.
 
@@ -7504,7 +7504,7 @@ export function progressLine(t, progress, end) {
   return h_flex().id("card-progress").gap(8).items_center().child(number(`${done} / ${total}`)).child(bar).child(number(`${Math.floor((100 * done) / total)} %`)).children(end);
 }
 
-// ==== src/actions/write.js ====
+// ==== src/lasso/actions/write.js ====
 
 // Writing a change of an item at once: it shows before it is written, one
 // write per item at a time; a refusal undoes it and says why, and a write
@@ -7645,7 +7645,7 @@ export function tellOutcomes(b, lines, cx) {
   if (level === "warning") notify({ title: "Status nach dem Neuladen", body: text, level: "warning" });
 }
 
-// ==== src/actions/assign.js ====
+// ==== src/lasso/actions/assign.js ====
 
 // Assigning an item to one person, or to no one: the change shown at once
 // and written by its source (its assign.write), as writeAtOnce writes, and
@@ -7719,7 +7719,7 @@ export function unclearAssignLines(due, data, how) {
   });
 }
 
-// ==== src/actions/state.js ====
+// ==== src/lasso/actions/state.js ====
 
 // Changing a work item's state: the status menu of its type's states, the
 // change shown at once and written by the view's loader (its setState), as
@@ -7785,7 +7785,7 @@ export function unclearStateLines(due, data, how) {
   });
 }
 
-// ==== src/actions/create.js ====
+// ==== src/lasso/actions/create.js ====
 
 // Creating a work item on a backlog: written by the view's loader (its
 // create, then its addParent for a child), as writeAtOnce writes, with no
@@ -7915,7 +7915,7 @@ export function unclearParentLines(due, data) {
   });
 }
 
-// ==== src/ui/modals/assign.js ====
+// ==== src/lasso/ui/modals/assign.js ====
 
 // The assignee picker: whom the selected item is assigned to, one person or no
 // one, as a menu (helpers.js menu, without digits: typing goes to the filter).
@@ -8014,7 +8014,7 @@ export const assignModal = {
   },
 };
 
-// ==== src/ui/modals/columns.js ====
+// ==== src/lasso/ui/modals/columns.js ====
 
 // The column menu: every column of a board view, shown or hidden, walked
 // with j/k; Enter, a digit or a click hides or shows one, and the menu stays
@@ -8064,7 +8064,7 @@ export const columnsModal = {
   key: (b, e, cx) => menuKey(e, cx, b.modal, columnsOf(b, b.modal).length, (i, cx) => toggleAt(b, b.modal, i, cx)),
 };
 
-// ==== src/scroll.js ====
+// ==== src/lasso/scroll.js ====
 
 // How the details block scrolls: the one home of its offset. A script
 // cannot set a scroll area's offset (a ScrollHandle reads it and reveals a
@@ -8183,7 +8183,7 @@ export function restoreScroll(ui, key, back) {
   jumpTo(ui, back.offset);
 }
 
-// ==== src/ui/related.js ====
+// ==== src/lasso/ui/related.js ====
 
 // The detail panel's sections of an item's related items (related.js): its
 // description ("BESCHREIBUNG", drawn formatted by herdr's TextView, as
@@ -8420,7 +8420,7 @@ export function relatedSections(b, t, mono, view, item, entry, at) {
     ));
 }
 
-// ==== src/ui/choices.js ====
+// ==== src/lasso/ui/choices.js ====
 
 // A dialog's choice fields (the start dialog's Repo, Agent, Rechner and
 // Öffnen in, the create dialog's Typ; the Issues tab's field „Repo:“ opens
@@ -8630,7 +8630,7 @@ export const listShield = (b) =>
     })
     : null;
 
-// ==== src/ui/settings/knobs.js ====
+// ==== src/lasso/ui/settings/knobs.js ====
 
 // What the settings page's topics build their rows from
 // (ui/settings/index.js): rows, the writes, edits and choices of a knob,
@@ -8895,7 +8895,7 @@ export function switchKnob(knob, items, { hint, name }, turn) {
   return knob;
 }
 
-// ==== src/ui/settings/azure.js ====
+// ==== src/lasso/ui/settings/azure.js ====
 
 // The settings page's topic of an Azure context: its teams and its PR tab.
 
@@ -8941,7 +8941,7 @@ export function azureRows(b, topic) {
   ];
 }
 
-// ==== src/ui/settings/general.js ====
+// ==== src/lasso/ui/settings/general.js ====
 
 // The settings page's topic "Allgemein": refreshMinutes, the language, and
 // the platforms' accounts.
@@ -8983,7 +8983,7 @@ export function generalRows(b) {
   return rows;
 }
 
-// ==== src/ui/settings/github.js ====
+// ==== src/lasso/ui/settings/github.js ====
 
 // The settings page's topic of a GitHub context: its projects with their
 // views, its Issues tab, its PR tab and the PR sections all GitHub PR tabs
@@ -9228,7 +9228,7 @@ export function readGithubTopic(b, context, cx) {
   for (const tab of context.tabs.filter((t) => t.kind === "project")) viewsOfTab(tab).forEach((v) => b.restore(v));
 }
 
-// ==== src/ui/settings/repos.js ====
+// ==== src/lasso/ui/settings/repos.js ====
 
 // The settings page's topic "Repos auf diesem Rechner": the repo folders,
 // the exceptions, and the repos the folders hold, as the start dialog finds
@@ -9442,7 +9442,7 @@ export function reposRows(b) {
   ];
 }
 
-// ==== src/ui/settings/start.js ====
+// ==== src/lasso/ui/settings/start.js ====
 
 // The settings page's topic "Start": what the start dialog proposes.
 
@@ -9517,7 +9517,7 @@ export function startRows(b) {
   ]);
 }
 
-// ==== src/ui/settings/index.js ====
+// ==== src/lasso/ui/settings/index.js ====
 
 // The settings page (README, "How it works"), in place of the board while
 // b.settingsPage is { topic (the shown topic's id), marked (the id of the
@@ -9669,7 +9669,7 @@ export function moveKnob(b, knob, by, cx) {
   });
 }
 
-// ==== src/commands.js ====
+// ==== src/lasso/commands.js ====
 
 // The board's actions, their one home: the action table ACTIONS, which the
 // keys of its actions (Board.key, through keyName and actionFor), the hint
@@ -10211,7 +10211,7 @@ export const ACTIONS = [
   { id: "settings-escape-hint", screen: "settings", hint: () => "zum Board", hintKey: "Esc" },
 ];
 
-// ==== src/ui/modals/commands.js ====
+// ==== src/lasso/ui/modals/commands.js ====
 
 // The command menu: the actions that can run now, each by its name with its
 // key at the right where that key runs it now, under a heading for what
@@ -10286,7 +10286,7 @@ export const commandsModal = {
   },
 };
 
-// ==== src/ui/modals/create.js ====
+// ==== src/lasso/ui/modals/create.js ====
 
 // The create dialog: a new work item on a team's backlog, its type (the
 // level's types, its default first; with an item of the level selected also
@@ -10424,7 +10424,7 @@ export const createModal = {
   },
 };
 
-// ==== src/ui/modals/repos.js ====
+// ==== src/lasso/ui/modals/repos.js ====
 
 // The repo menu reads the repos from the view's data as they are now
 // (its shape's repoSwitches), so a toggle shows at once.
@@ -10469,7 +10469,7 @@ export const reposModal = {
   key: (b, e, cx) => menuKey(e, cx, b.modal, menuRepos(b, b.modal).length, (i, cx) => toggleRepoAt(b, b.modal, i, cx)),
 };
 
-// ==== src/ui/modals/setting.js ====
+// ==== src/lasso/ui/modals/setting.js ====
 
 // The settings page's dialogs (ui/settings/). "setting": the edit of a
 // knob in place, its fields drawn in the knob (openEdit). "settingChoice": a
@@ -10555,7 +10555,7 @@ export const settingReposModal = {
   },
 };
 
-// ==== src/ui/modals/sprints.js ====
+// ==== src/lasso/ui/modals/sprints.js ====
 
 // The sprint picker: which sprint a team's Sprint view shows, as a menu
 // like the command menu's (helpers.js menu, without digits: typing goes to
@@ -10639,7 +10639,7 @@ export const sprintsModal = {
   },
 };
 
-// ==== src/ui/modals/start.js ====
+// ==== src/lasso/ui/modals/start.js ====
 
 // The start dialog: opens an item's session in the folder of the repo
 // chosen under "Repo" (the item's own preselected), on a machine and with an
@@ -11156,7 +11156,7 @@ function watchSession(b, name, before, cx, at = 0) {
   });
 }
 
-// ==== src/ui/modals/sessions.js ====
+// ==== src/lasso/ui/modals/sessions.js ====
 
 // What the second Enter asks before the start dialog where the item has
 // sessions but none sure in a terminal (Board.startSession, secondEnter's
@@ -11223,7 +11223,7 @@ export const sessionsModal = {
   key: (b, e, cx) => menuKey(e, cx, b.modal, choicesOf(b.modal).length, (i, cx) => pickChoice(b, b.modal, i, cx)),
 };
 
-// ==== src/kinds/rows.js ====
+// ==== src/lasso/kinds/rows.js ====
 
 // A GitHub row as a saved state keeps it (a table's, an Issues tab's).
 
@@ -11236,7 +11236,7 @@ export const itemUrl = (row) => `https://github.com/${row.repo}/${row.kind === "
 export const keptGithubRow = ({ itemId, url, ...row }) => ({ ...row, ...(url === itemUrl(row) ? {} : { url }) });
 export const githubRowBack = (row) => ({ ...row, itemId: null, url: Object.hasOwn(row, "url") ? row.url : itemUrl(row) });
 
-// ==== src/kinds/issues.js ====
+// ==== src/lasso/kinds/issues.js ====
 
 // An Issues tab's view: its rows of the repos turned on, grouped by repo,
 // the groups its tab folds, the repo it shows alone (its solo repo) and
@@ -11374,7 +11374,7 @@ export function issuesFromSaved(data) {
   return { ...rest, rows: unpackRows(packed).map((row) => ({ ...githubRowBack(row), contentId: row.key })) };
 }
 
-// ==== src/ui/modals/solo.js ====
+// ==== src/lasso/ui/modals/solo.js ====
 
 // The field „Repo:“ in the top bar of an Issues tab (Board.toolbar), its
 // solo repo, and the list a click opens under it: „Alle“ and the repos of
@@ -11455,7 +11455,7 @@ export const soloModal = {
   render: (b) => listShield(b),
 };
 
-// ==== src/ui/modals/status.js ====
+// ==== src/lasso/ui/modals/status.js ====
 
 // The status menu: the columns a card may go to, or the states an item may
 // take, picked with j/k and Enter, a digit, or a click; named after what it
@@ -11492,7 +11492,7 @@ export const statusModal = {
   key: (b, e, cx) => menuKey(e, cx, b.modal, b.modal.targets.length, (i, cx) => pickTarget(b, b.modal, i, cx)),
 };
 
-// ==== src/ui/modals/index.js ====
+// ==== src/lasso/ui/modals/index.js ====
 
 // The dialogs drawn over the board, by b.modal.kind: each has render(b, t)
 // and key(b, e, cx), which gets every key but Esc (the Board closes a dialog
@@ -11516,7 +11516,7 @@ export const statusModal = {
 
 export const MODALS = { start: startModal, status: statusModal, columns: columnsModal, create: createModal, assign: assignModal, commands: commandsModal, sprints: sprintsModal, sessions: sessionsModal, repos: reposModal, solo: soloModal, setting: settingModal, settingChoice: settingChoiceModal, settingRepos: settingReposModal };
 
-// ==== src/ui/shapes/backlog.js ====
+// ==== src/lasso/ui/shapes/backlog.js ====
 
 // The backlog shape: a team's backlog level (its Stories) as a list in
 // backlog order, one row per work item with its id, type, title, state,
@@ -11644,7 +11644,7 @@ function drawBacklog(b, t, mono, view, st) {
     .child(v_flex().id("backlog-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(backlogState(b).scroll).children(col.shown.map(row)));
 }
 
-// ==== src/actions/move.js ====
+// ==== src/lasso/actions/move.js ====
 
 // Moving a card between a view's columns: at once, written by the view's
 // loader (its move), as writeAtOnce writes; the selection the board sets
@@ -11721,7 +11721,7 @@ export function unclearMoveLines(due, data) {
   });
 }
 
-// ==== src/ui/band.js ====
+// ==== src/lasso/ui/band.js ====
 
 // A board column draws whole only the cards in its band, its window and
 // half a window above and below; every other card is a frame of its height.
@@ -11812,7 +11812,7 @@ export function windowedLines(s, id, lines, heights, draw, wheel = null) {
     .children(lines.map(lineEl));
 }
 
-// ==== src/ui/shapes/board.js ====
+// ==== src/lasso/ui/shapes/board.js ====
 
 // The board shape: a view's data as columns of cards, which a card moves
 // between (H/L, the status menu, named after the column field, a drag),
@@ -12295,7 +12295,7 @@ function openBoardStatusMenu(b, view) {
   b.modal = { kind: "status", view, key: card.key, targets, at };
 }
 
-// ==== src/ui/shapes/issues.js ====
+// ==== src/lasso/ui/shapes/issues.js ====
 
 // The issues shape: an Issues tab's view, the owner's open or closed issues
 // as one list walked as one column, grouped by repo under a group row with
@@ -12478,7 +12478,7 @@ function drawIssues(b, t, mono, view, st) {
   return box.child(list).when(Boolean(note), (el) => el.child(note));
 }
 
-// ==== src/ui/shapes/placeholder.js ====
+// ==== src/lasso/ui/shapes/placeholder.js ====
 
 // The placeholder shape: what a view whose source reads nothing for it yet
 // shows, the text of its kind (KINDS), or for a kind not there (a GitHub
@@ -12499,7 +12499,7 @@ export const placeholderShape = {
   warnings: () => [],
 };
 
-// ==== src/ui/shapes/prs.js ====
+// ==== src/lasso/ui/shapes/prs.js ====
 
 // The prs shape: a list of pull requests in sections, walked as one column.
 // Its data is parseGithubList's; a row's author, draft mark and checks show
@@ -12634,7 +12634,7 @@ function scrollToRow(b, view, key) {
   }
 }
 
-// ==== src/ui/shapes/sprint.js ====
+// ==== src/lasso/ui/shapes/sprint.js ====
 
 // The sprint shape: a team's sprint (its current one, or one the sprint picker
 // chose) as a taskboard. One row per story (storyCell at the left), its tasks
@@ -12973,7 +12973,7 @@ function drawTask(b, t, mono, view, st, card, ci, col, sessions) {
     .when(Boolean(line), (el) => el.child(line));
 }
 
-// ==== src/kinds/table.js ====
+// ==== src/lasso/kinds/table.js ====
 
 // A GitHub project's table: the rows its list walks, the lines it draws
 // (group rows and item rows), a row's value of a field, a row placed anew
@@ -13064,7 +13064,7 @@ export function tableFromSaved(data) {
   return { ...rest, rows };
 }
 
-// ==== src/ui/shapes/table.js ====
+// ==== src/lasso/ui/shapes/table.js ====
 
 // The data: parseGithubTable's (sources/github.js). View fields it reads:
 // id and name.
@@ -13246,7 +13246,7 @@ function drawTable(b, t, mono, view, st) {
     .when(Boolean(note), (el) => el.child(note));
 }
 
-// ==== src/ui/shapes/index.js ====
+// ==== src/lasso/ui/shapes/index.js ====
 
 // The shapes a view's data is drawn and worked in, by name: data carries
 // the shape it was read in (data.shape) and the source that read it
@@ -13309,7 +13309,7 @@ function drawTable(b, t, mono, view, st) {
 
 export const SHAPES = { board: boardShape, issues: issuesShape, prs: prsShape, sprint: sprintShape, backlog: backlogShape, table: tableShape, placeholder: placeholderShape };
 
-// ==== src/description.js ====
+// ==== src/lasso/description.js ====
 
 // An item's description as the details hand it to herdr's TextView
 // (shownDescription): Markdown or HTML that can load nothing.
@@ -13772,7 +13772,7 @@ export function shownDescription(text, format) {
   return format === "html" ? keptHtml(raw) : keptMarkdown(raw);
 }
 
-// ==== src/ui/settings/draw.js ====
+// ==== src/lasso/ui/settings/draw.js ====
 
 // How the settings page draws (ui/settings/index.js): its top bar, its
 // topics on the left and the shown topic's rows on the right.
@@ -13940,7 +13940,7 @@ export function drawSettingsPage(b, t, mono) {
   return { top, body };
 }
 
-// ==== src/main.js ====
+// ==== src/lasso/main.js ====
 
 const TICK_MS = 30000;
 export const PREFETCH_GAP_MS = 1500;

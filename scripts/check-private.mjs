@@ -21,7 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const { readConfig } = await import(pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), "../mods/lasso/src/config.js")).href);
+const { readConfig } = await import(pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), "../src/lasso/config.js")).href);
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const text = (v) => (typeof v === "string" && v.trim() ? [v.trim()] : []);

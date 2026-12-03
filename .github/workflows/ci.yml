@@ -38,7 +38,7 @@ jobs:
 
       - *mise
 
-      - name: Run the repository's tests and each mod's, against its mod/main.js and src/main.js
+      - name: Run the repository's tests and each mod's, against mods/<name>/main.js and src/<name>/main.js
         run: bash scripts/test.sh
 
   markdown-format:

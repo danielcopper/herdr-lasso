@@ -1,10 +1,3 @@
-// Tests for the lasso mod (mod/main.js, built from its modules in src/ by
-// the repository's build.mjs): that main.js is its build, the mod's data
-// functions, and a few UI paths driven through the Board class with a fake
-// herdr. They import the built main.js, the file herdr loads. Run with
-// `mise run test` (README, "Develop"), or from the repo root with
-// `node --test mods/lasso/tests/lasso.test.mjs`.
-//
 // The mod imports "gpui-kit", "gpui-base" and "herdr", which only herdr
 // provides. A resolve/load hook hands node a stand-in for each that exports
 // every name the mod imports: View as an empty class, everything else as a
@@ -12,9 +5,9 @@
 // puts in globalThis.__boardHost, and throws when there is none. HOME points
 // at an empty temporary folder before the mod is imported (removed after the
 // run). MOD_MAIN points the tests at another copy of main.js (to see a test
-// fail against a broken one, or to run them against src/main.js).
+// fail against a broken one, or to run them against src/lasso/main.js).
 //
-// Fixtures in lasso-fixtures/:
+// Fixtures:
 // - recorded from gh 2.96 and GitHub's GraphQL API, then reduced to six items
 //   and rewritten as sample data: github-board.json (the items of the
 //   query githubItemsArgs built from the views.json the board then
@@ -161,9 +154,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { deserialize, serialize } from "node:v8";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const modRoot = resolve(here, "..");
-const repo = resolve(modRoot, "../..");
-const modDir = join(modRoot, "mod");
+const repo = resolve(here, "../..");
+const modDir = join(repo, "mods/lasso");
+const srcDir = join(repo, "src/lasso");
 const mainPath = process.env.MOD_MAIN ? resolve(process.env.MOD_MAIN) : join(modDir, "main.js");
 const STUBBED = new Set(["gpui-kit", "gpui-base", "herdr"]);
 const realHome = process.env.HOME;
@@ -238,9 +231,9 @@ board.default.prototype.render = function render(...args) {
     if (host) host.drawing = false;
   }
 };
-const fixture = (name) => readFileSync(join(here, "lasso-fixtures", name), "utf8");
+const fixture = (name) => readFileSync(join(here, "fixtures", name), "utf8");
 const json = (name) => JSON.parse(fixture(name));
-// A settings file of a person's whole setup, as lasso-fixtures/settings.json
+// A settings file of a person's whole setup, as fixtures/settings.json
 // gives it, its contexts by source and its PR tab as remembered.
 const settingsFixture = () => fixture("settings.json");
 const fixtureContext = (source) => board.contextsOf(board.readConfig(settingsFixture()).config).find((a) => a.source === source).id;
@@ -436,18 +429,8 @@ test("a module sees herdr's process: run, nextTick, exit, platform and arch", as
 
 // ---- The build (build.mjs) ----
 
-const builder = await import(pathToFileURL(join(repo, "build.mjs")).href);
-
-test("main.js is what build.mjs builds from src/", () => {
-  const shipped = readFileSync(join(modDir, "main.js"), "utf8");
-  const fresh = builder.build("lasso", repo);
-  const a = shipped.split("\n"), b = fresh.split("\n");
-  const at = a.findIndex((line, i) => line !== b[i]);
-  assert.ok(shipped === fresh, `main.js differs from a fresh build at line ${(at < 0 ? a.length : at) + 1}: node ${join(repo, "build.mjs")}`);
-});
-
 test("src/main.js exports what main.js does", async () => {
-  const fromSource = await import(pathToFileURL(join(modRoot, "src/main.js")).href);
+  const fromSource = await import(pathToFileURL(join(srcDir, "main.js")).href);
   assert.deepEqual(Object.keys(fromSource).sort(), Object.keys(board).sort());
 });
 
@@ -3672,7 +3655,7 @@ function fakeCx({ bindKeys = (bindings) => bindings.length } = {}) {
   return cx;
 }
 
-// ---- The board layer (lasso-fixtures/layout-board-layer.json) ----
+// ---- The board layer (fixtures/layout-board-layer.json) ----
 
 const findById = (node, id) => (node?.id === id ? node : (node?.children ?? []).map((c) => findById(c, id)).find(Boolean) ?? null);
 // A layout with a board layer as layout() gives it, its board layer showing
@@ -7219,7 +7202,7 @@ test("every view gets its own default fields; the Board imports no shape module 
   assert.notEqual(a.hide, b2.hide);
   const team = azureTeam();
   assert.notEqual(board.viewOf(team, "sprint").hide, board.viewOf(team, "backlog").hide);
-  const main = readFileSync(join(modRoot, "src/main.js"), "utf8");
+  const main = readFileSync(join(srcDir, "main.js"), "utf8");
   assert.deepEqual(main.match(/^import .* from "\.\/ui\/shapes\/[^"]+";$/gm), ['import { SHAPES } from "./ui/shapes/index.js";']);
 });
 
@@ -13616,7 +13599,7 @@ test("the contrast helpers find a ratio below the need unrounded and show it to 
 });
 const OPAQUE = /^#[0-9a-f]{6}$/;
 
-// A copper theme's file in lasso-fixtures/themes/.
+// A copper theme's file in fixtures/themes/.
 const copperFile = (mode) => json(`themes/copper-${mode}.json`);
 
 // A copper theme as theme() gives it, for the colors the tests below read:
