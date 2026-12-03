@@ -98,7 +98,7 @@ else
     # Minus the paths deno.json excludes: formatting from stdin skips its
     # include and exclude lists.
     mapfile -d '' -t STAGED_MD < <(staged_regular_files '*.md' \
-        | grep -z -vE '^(CHANGELOG\.md$|build/|\.claude/worktrees/|\.worktrees/)')
+        | grep -z -vE '^(mods/[^/]+/CHANGELOG\.md$|build/|\.claude/worktrees/|\.worktrees/)')
     if [[ "${#STAGED_MD[@]}" -gt 0 ]]; then
         format_markdown() { "$DENO" fmt --ext md -; }
         format_staged format_markdown "${STAGED_MD[@]}" || exit 1

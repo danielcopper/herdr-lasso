@@ -27,11 +27,8 @@ jobs:
         with:
           version: 2026.11.14
 
-      - name: Build mods/lasso/main.js from src/
-        run: node build.mjs
-
-      - name: Check that the committed main.js is the fresh build
-        run: git diff --exit-code -- mods/lasso/main.js
+      - name: Check that each mod's committed main.js is its fresh build
+        run: node build.mjs --check
 
   test:
     runs-on: ubuntu-latest
@@ -41,7 +38,7 @@ jobs:
 
       - *mise
 
-      - name: Run the tests against mods/lasso/main.js and src/main.js
+      - name: Run the repository's tests and each mod's, against mods/<name>/main.js and src/<name>/main.js
         run: bash scripts/test.sh
 
   markdown-format:

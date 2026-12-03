@@ -7,14 +7,14 @@
 | Latest  | Yes       |
 | Older   | No        |
 
-Only the latest release receives security fixes.
+Only the latest release of each mod receives security fixes.
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in lasso, please report it responsibly:
+If you discover a security vulnerability in one of these mods, please report it responsibly:
 
 1. **Do NOT open a public GitHub issue.**
-2. Use [GitHub Security Advisories](https://github.com/danielcopper/herdr-lasso/security/advisories/new) to report
+2. Use [GitHub Security Advisories](https://github.com/danielcopper/herdr-mods/security/advisories/new) to report
    privately.
 3. Include:
    - Description of the vulnerability
@@ -25,6 +25,8 @@ If you discover a security vulnerability in lasso, please report it responsibly:
 You should receive a response within 7 days.
 
 ## Scope
+
+### lasso
 
 lasso runs inside the herdr app as a mod, with the rights herdr gives a mod, and holds no credentials of its own.
 

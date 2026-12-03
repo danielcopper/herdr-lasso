@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>lasso</title>
+<style>
+@font-face { font-family: "Geist"; src: url("fonts/Geist.ttf"); font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Variable.ttf"); font-weight: 100 800; font-display: swap; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1600px; height: 1000px; overflow: hidden; background: #14121d; }
+body { position: relative; font-family: "Geist", sans-serif; color: #e0def4; }
+.app { position: absolute; overflow: hidden; font-size: 13px; line-height: 1.618; color: #e0def4; background: #1f1d2e; }
+#board { left: 0; top: 46.67px; width: 1333.33px; height: 786.67px; zoom: 1.2; }
+.veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 18, 29, 0) 28%, rgba(20, 18, 29, 0.92) 55%, #14121d 66%); }
+.title { position: absolute; left: 80px; top: 620px; width: 420px; }
+.brand { display: flex; align-items: center; gap: 14px; font-size: 24px; letter-spacing: 0.06em; color: #aaa7c5; }
+.mark { width: 8px; height: 30px; background: #eea67d; }
+.name { display: flex; align-items: center; gap: 28px; margin: 14px 0 18px; }
+h1 { font-size: 112px; font-weight: 700; line-height: 0.95; letter-spacing: -0.04em; color: #e0def4; }
+.beta { zoom: 2.2; }
+.lede { font-size: 24px; line-height: 1.35; color: #e0def4; }
+.caption { position: absolute; font-size: 15px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa7c5; }
+.card { position: absolute; left: 540px; top: 566px; overflow: hidden; border-radius: 14px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px #423e59; }
+#prs { position: relative; width: 962.96px; height: 375px; zoom: 1.08; }
+</style>
+</head>
+<body>
+<div class="caption" style="left: 20px; top: 17px">Board</div>
+<div class="app" id="board"></div>
+<div class="veil"></div>
+<div class="title">
+  <div class="brand"><span class="mark"></span>HERDR MOD</div>
+  <div class="name"><h1>lasso</h1><span class="beta" id="beta"></span></div>
+  <p class="lede">Your GitHub and Azure boards, issues and PRs as a tab in herdr. Start a coding agent on any card right from its details.</p>
+</div>
+<div class="caption" style="left: 542px; top: 536px">Pull requests</div>
+<div class="card"><div class="app" id="prs"></div></div>
+<script>
+const T = {
+  background: "#1f1d2e", foreground: "#e0def4", chrome: "#14121d", raised: "#2d2a42", border: "#423e59", muted: "#aaa7c5", dim: "#9794b2",
+  accent: "#71b8f4", solid: "#e0def4", solid_foreground: "#161521", selected: "#1e3243", working: "#eea67d", blocked: "#ee91a9", done: "#94bf8a", idle: "#9794b2",
+};
+const TEXT = { ansi1: "#f1a5b7", ansi2: "#a6c99f", ansi3: "#ddb685", ansi4: "#8cc4f4", ansi5: "#cdadf1", ansi6: "#8ccbcb", ansi11: "#e9af8f", muted: "#aaa7c5" };
+const TINT = { ansi1: "#332025", ansi2: "#21291f", ansi3: "#2e2518", ansi4: "#1a2834", ansi5: "#362a42", ansi6: "#1a2a2a", ansi11: "#31231b", muted: "#26233a" };
+const LABELS = { bug: "ansi1", enhancement: "ansi6", documentation: "ansi4", "good first issue": "ansi5", performance: "ansi3", "area:sync": "ansi4", "area:offline": "ansi2", "area:ui": "ansi1", "area:auth": "ansi5", "area:export": "ansi5", "area:i18n": "ansi3", security: "ansi1" };
+const MONO = "JetBrains Mono";
+const toneColor = (tone) => TEXT[tone];
+const chipBg = (tone) => TINT[tone];
+const headBg = (tone) => TINT[tone];
+const selectedBg = () => T.selected;
+const markColor = () => TEXT.ansi11;
+const AGENT_STATUS = { working: "arbeitet", blocked: "wartet auf dich", done: "fertig", idle: "bereit" };
+
+class El {
+  constructor() { this.n = document.createElement("div"); }
+  css(k, v) { this.n.style[k] = typeof v === "number" ? v + "px" : v; return this; }
+  child(c) {
+    if (c !== null && c !== undefined) this.n.append(c instanceof El ? c.n : String(c));
+    return this;
+  }
+  children(cs) { cs.forEach((c) => this.child(c)); return this; }
+  when(on, f) { return on ? f(this) : this; }
+  map(f) { return f(this); }
+  id() { return this; }
+  p(n) { return this.css("padding", n); }
+  px(n) { return this.css("paddingLeft", n).css("paddingRight", n); }
+  py(n) { return this.css("paddingTop", n).css("paddingBottom", n); }
+  pt(n) { return this.css("paddingTop", n); }
+  pb(n) { return this.css("paddingBottom", n); }
+  pl(n) { return this.css("paddingLeft", n); }
+  pr(n) { return this.css("paddingRight", n); }
+  mt(n) { return this.css("marginTop", n); }
+  gap(n) { return this.css("gap", n); }
+  gap_x(n) { return this.css("columnGap", n); }
+  gap_y(n) { return this.css("rowGap", n); }
+  w(n) { return this.css("width", n); }
+  h(n) { return this.css("height", n); }
+  size(n) { return this.w(n).h(n); }
+  min_w(n) { return this.css("minWidth", n); }
+  min_h(n) { return this.css("minHeight", n); }
+  max_w(n) { return this.css("maxWidth", n); }
+  h_full() { return this.css("height", "100%"); }
+  flex_1() { return this.css("flex", "1 1 0%"); }
+  flex_none() { return this.css("flex", "none"); }
+  flex_wrap() { return this.css("flexWrap", "wrap"); }
+  items_center() { return this.css("alignItems", "center"); }
+  items_start() { return this.css("alignItems", "flex-start"); }
+  items_stretch() { return this.css("alignItems", "stretch"); }
+  relative() { return this.css("position", "relative"); }
+  absolute() { return this.css("position", "absolute"); }
+  top(n) { return this.css("top", n); }
+  left(n) { return this.css("left", n); }
+  right(n) { return this.css("right", n); }
+  overflow_hidden() { return this.css("overflow", "hidden"); }
+  rounded(n) { return this.css("borderRadius", n); }
+  border_1() { return this.css("border", "1px solid"); }
+  border_l(n) { return this.css("borderLeft", n + "px solid"); }
+  border_b(n) { return this.css("borderBottom", n + "px solid"); }
+  border_t(n) { return this.css("borderTop", n + "px solid"); }
+  border_color(c) { return this.css("borderColor", c); }
+  bg(c) { return this.css("background", c); }
+  text_color(c) { return this.css("color", c); }
+  text_size(n) { return this.css("fontSize", n); }
+  line_height(v) { return this.css("lineHeight", v); }
+  font_semibold() { return this.css("fontWeight", "600"); }
+  font_family(f) { return this.css("fontFamily", '"' + f + '"'); }
+  truncate() { return this.css("overflow", "hidden").css("whiteSpace", "nowrap").css("textOverflow", "ellipsis"); }
+}
+const div = () => new El();
+const h_flex = () => div().css("display", "flex").css("flexDirection", "row").items_center();
+const v_flex = () => div().css("display", "flex").css("flexDirection", "column");
+
+const chip = (text, fg = T.muted, bg = T.raised) => div().px(7).rounded(9).text_size(11).text_color(fg).bg(bg).child(text);
+const toneChip = (text, tone) => chip(text, toneColor(tone), chipBg(tone));
+const labelChip = (name) => toneChip(name, LABELS[name]);
+const cardType = (item) => item.type ?? (/^\[epic\]/i.test(item.title) ? "Epic" : null);
+const typeChip = (item) => {
+  const type = cardType(item);
+  if (!type) return null;
+  if (item.type) return item.typeColor ? toneChip(type, item.typeColor) : chip(type, T.foreground);
+  return toneChip(type, "muted");
+};
+const priorityChip = (item) => (item.priority ? toneChip(item.priority.name, item.priority.color).flex_none() : null);
+const cardHead = (kids, item) => {
+  const priority = priorityChip(item);
+  return h_flex().gap(6).items_center().children(kids).when(Boolean(priority), (el) => el.child(div().flex_1()).child(priority));
+};
+const partOfText = (item) => (item.parent ? ["Teil von", "#" + item.parent, item.parentTitle].join(" ") : null);
+const cardMeta = (item, parent) => {
+  if (!item.milestone && !parent) return null;
+  return h_flex().gap(8).items_center().min_w(0)
+    .when(Boolean(item.milestone), (el) => el.child(toneChip(item.milestone, "muted").flex_none()))
+    .when(Boolean(parent), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(T.muted).child(parent)));
+};
+const sessionChip = (status) => chip(AGENT_STATUS[status], T.background, T[status]);
+const assigneeText = (item) => div().text_size(11).text_color(T.dim).child(item.assignees.join(", "));
+const cardEnd = (item) => [...(item.session ? [sessionChip(item.session).flex_none()] : []), ...(item.assignees.length ? [assigneeText(item).min_w(0).truncate()] : [])];
+const footLines = (chips, progress, ends) => ({ chips: chips > 0 || (!progress?.total && ends > 0), progress: Boolean(progress?.total) });
+const chipLine = (chips, end) => h_flex().gap(5).items_center().child(h_flex().flex_1().min_w(0).gap(5).flex_wrap().items_center().children(chips)).children(end);
+const progressLine = (progress, end) => {
+  const { done, total } = progress;
+  const on = toneColor("ansi2");
+  const bar = total <= 30
+    ? h_flex().flex_1().min_w(40).h(6).items_stretch().gap(2).children(Array.from({ length: total }, (_, i) => div().flex_1().rounded(1).bg(i < done ? on : T.border)))
+    : div().flex_1().min_w(40).h(6).rounded(1).bg(T.border).child(div().h(6).w(((100 * done) / total).toFixed(2) + "%").rounded(1).bg(on));
+  const number = (text) => div().flex_none().text_size(11).text_color(T.muted).child(text);
+  return h_flex().gap(8).items_center().child(number(done + " / " + total)).child(bar).child(number(Math.floor((100 * done) / total) + " %")).children(end);
+};
+const cardFoot = (chips, progress, end) => {
+  const shows = footLines(chips.length, progress, end.length);
+  const bar = shows.progress ? progressLine(progress, end) : null;
+  const chipEnd = bar ? [] : end;
+  return [shows.chips ? chipLine(chips, chipEnd) : null, bar].filter(Boolean);
+};
+const typeLine = (item, inset) => (item.typeColor ? div().absolute().top(0).left(inset).right(inset).h(2).rounded(1).bg(toneColor(item.typeColor)) : null);
+const selectedLook = (selected, rest, restBg = null) => (el) => el.border_color(selected ? T.accent : rest).when(selected || Boolean(restBg), (e) => e.bg(selected ? selectedBg() : restBg));
+const CARD = { py: 9, pl: 5, pr: 9, gap: 7, lineGap: 6, titleLine: 17 };
+
+function drawCard(card, col) {
+  const labels = card.labels.filter((l) => !(cardType(card) && !card.type && l.toLowerCase() === "epic"));
+  const type = typeChip(card);
+  const chips = [...(type ? [type] : []), ...labels.slice(0, 3).map(labelChip), ...(labels.length > 3 ? [chip("+" + (labels.length - 3))] : [])];
+  const line = typeLine(card, 6);
+  return h_flex().relative().flex_none().items_stretch().py(CARD.py).pl(CARD.pl).pr(CARD.pr).gap(CARD.gap).rounded(8).border_1()
+    .map(selectedLook(Boolean(card.selected), T.border, T.background))
+    .child(div().w(3).flex_none().rounded(2).bg(toneColor(col.color)))
+    .child(v_flex().flex_1().min_w(0).gap(CARD.lineGap)
+      .child(cardHead([div().flex_none().font_family(MONO).text_size(11.5).text_color(T.muted).child("example-app#" + card.number)], card))
+      .child(div().text_size(12.5).line_height(CARD.titleLine + "px").child(card.title))
+      .when(Boolean(cardMeta(card, partOfText(card))), (el) => el.child(cardMeta(card, partOfText(card))))
+      .children(cardFoot(chips, card.sub, cardEnd(card))))
+    .when(Boolean(line), (el) => el.child(line));
+}
+
+const columnHead = (col) => h_flex().gap(6).px(8).py(4).rounded(6).items_center().bg(headBg(col.color))
+  .child(div().size(9).flex_none().rounded(5).bg(toneColor(col.color)))
+  .child(div().flex_1().min_w(0).truncate().font_semibold().child(col.name))
+  .child(div().flex_none().text_size(12).text_color(T.muted).child(String(col.count)));
+
+const columnEl = (col) => v_flex().flex_1().min_w(0).min_h(0).h_full().gap(8).rounded(10).border_1().border_color(T.border).bg(T.chrome).p(10)
+  .child(columnHead(col))
+  .child(v_flex().flex_1().min_h(0).gap(6).overflow_hidden().children(col.cards.map((card) => drawCard(card, col))));
+
+const ORANGE = "ansi11", YELLOW = "ansi3";
+const P1 = { name: "P1", color: ORANGE }, P2 = { name: "P2", color: YELLOW };
+const card = (number, title, more = {}) => ({ number, title, labels: [], assignees: [], ...more });
+const COLUMNS = [
+  { name: "Backlog", color: "ansi2", count: 38, cards: [
+    card(198, "Search drops results with accented characters", { type: "Bug", typeColor: "ansi1", priority: P1, labels: ["area:ui"] }),
+    card(231, "Offline mode: queue the edits made without a connection and send them once it is back", { priority: P2, milestone: "v2.0", parent: 180, parentTitle: "[Epic] Offline support", labels: ["enhancement", "area:offline"] }),
+    card(244, "Settings: let the user pick the screen the app starts on", { labels: ["enhancement", "good first issue"], assignees: ["sample-dev"] }),
+    card(251, "Document the export file format", { labels: ["documentation", "area:export"] }),
+    card(257, "Keyboard shortcuts for the list view", { labels: ["enhancement", "area:ui"] }),
+    card(262, "Dark app icon for the macOS dock", { labels: ["area:ui"] }),
+  ] },
+  { name: "Ready", color: "ansi4", count: 12, cards: [
+    card(203, "Refresh the login token before it expires, not after the first 401", { type: "Bug", typeColor: "ansi1", priority: P1, milestone: "v1.4", labels: ["area:auth", "security"], assignees: ["sample-user"], selected: true }),
+    card(219, "[Epic] Sync across devices", { milestone: "v1.4", labels: ["enhancement", "area:sync"], sub: { done: 7, total: 12 }, assignees: ["sample-user"] }),
+    card(226, "Export a project as CSV and JSON", { parent: 160, parentTitle: "[Epic] Data export", labels: ["enhancement", "area:export"] }),
+    card(239, "Show the time of the last sync in the status bar", { labels: ["area:sync", "good first issue"] }),
+    card(241, "Warn before a sync would overwrite newer edits", { parent: 219, parentTitle: "[Epic] Sync across devices", labels: ["area:sync"] }),
+  ] },
+  { name: "In progress", color: "ansi3", count: 4, cards: [
+    card(188, "Sync: resolve conflicting edits field by field instead of record by record", { priority: P1, milestone: "v1.4", parent: 219, parentTitle: "[Epic] Sync across devices", labels: ["area:sync"], sub: { done: 4, total: 6 }, session: "working", assignees: ["sample-user"] }),
+    card(207, "Speed up the first load of large projects", { type: "Task", typeColor: "ansi3", labels: ["performance"], sub: { done: 2, total: 5 }, session: "blocked", assignees: ["sample-dev"] }),
+    card(214, "Translate the settings page", { labels: ["area:i18n", "area:ui"], session: "idle", assignees: ["sample-user"] }),
+    card(222, "Move the export into a background task", { labels: ["area:export", "performance"], assignees: ["sample-dev"] }),
+  ] },
+  { name: "In review", color: "ansi5", count: 3, cards: [
+    card(176, "Retry a failed upload with backoff", { milestone: "v1.4", parent: 219, parentTitle: "[Epic] Sync across devices", labels: ["area:sync", "enhancement"], sub: { done: 3, total: 3 }, session: "done", assignees: ["sample-user"] }),
+    card(193, "Keep the scroll position when a list reloads", { type: "Bug", typeColor: "ansi1", labels: ["area:ui"], assignees: ["sample-dev"] }),
+    card(185, "Sign in with a passkey", { milestone: "v1.4", labels: ["area:auth", "enhancement"], sub: { done: 5, total: 6 }, assignees: ["sample-user"] }),
+  ] },
+];
+document.getElementById("board").append(h_flex().h_full().gap(12).p(14).items_start().children(COLUMNS.map(columnEl)).n);
+
+const listRow = (item, rest) => h_flex().relative().flex_none().gap(12).px(18).items_center().border_l(2).map(selectedLook(Boolean(item.selected), rest));
+const attentionCell = (r) => {
+  const cell = div().w(200).flex_none().truncate().text_size(12);
+  if (r.attention) return cell.font_semibold().text_color(markColor()).child("● " + r.attention);
+  return cell.text_color(T.muted).child(r.waiting ? "wartet auf Autor" : "");
+};
+const CHECK_TONES = { failed: "ansi1", pending: "ansi3", passed: "ansi2" };
+const checkColor = (state) => toneColor(CHECK_TONES[state]);
+const prRow = (r, tone) => listRow(r, toneColor(tone)).py(8)
+  .child(div().w(170).flex_none().truncate().font_family(MONO).text_size(11.5).text_color(T.muted).child(r.repo + "#" + r.number))
+  .child(div().flex_1().min_w(0).truncate().child(r.title))
+  .child(attentionCell(r))
+  .child(div().w(120).flex_none().truncate().text_size(12).text_color(T.muted).child(r.author))
+  .child(div().w(60).flex_none().text_size(12).text_color(T.muted).child(r.draft ? "Entwurf" : ""))
+  .child(div().w(70).flex_none().text_size(12).text_color(checkColor(r.checks.state)).child(r.checks.short))
+  .child(div().w(70).flex_none().text_size(12).text_color(T.muted).child(r.age));
+const repoRow = (name, count) => h_flex().flex_none().gap(8).px(20).pt(6).pb(2).items_center()
+  .child(div().font_family(MONO).text_size(11).text_color(T.muted).child(name))
+  .child(div().text_size(11).text_color(T.dim).child(String(count)));
+const pr = (repo, number, title, author, checks, age, more = {}) => ({ repo, number, title, author, checks, age, ...more });
+
+const SECTIONS = [
+  { name: "Zu prüfen", tone: "ansi4", groups: [
+    { repo: "example-app", rows: [pr("example-app", 262, "feat(upload): retry a failed upload with backoff", "sample-dev", { state: "passed", short: "✓ 14" }, "heute", { attention: "Review angefragt", selected: true }), pr("example-app", 259, "fix(list): keep the scroll position when a list reloads", "sample-contrib", { state: "failed", short: "✗ 2" }, "gestern", { attention: "neue Commits seit deinem Review" })] },
+    { repo: "example-docs", rows: [pr("example-docs", 41, "docs: a page on the keyboard shortcuts", "sample-writer", { state: "pending", short: "◷ 3" }, "vor 2 Tagen", { attention: "Review angefragt" })] },
+  ] },
+  { name: "Meine", tone: "ansi5", groups: [
+    { repo: "example-app", rows: [pr("example-app", 264, "feat(export): write a project as CSV and JSON", "sample-user", { state: "passed", short: "✓ 16" }, "heute", { draft: true }), pr("example-app", 255, "fix(auth): refresh the token before it expires", "sample-user", { state: "passed", short: "✓ 16" }, "vor 3 Tagen", { attention: "Antwort erwartet" })] },
+  ] },
+  { name: "Geprüft", tone: "ansi6", groups: [
+    { repo: "example-app", rows: [pr("example-app", 248, "perf(load): read large projects in pages", "sample-dev", { state: "passed", short: "✓ 14" }, "28.11.", { waiting: true })] },
+  ] },
+];
+const prList = v_flex().flex_1().min_h(0).py(4).overflow_hidden();
+for (const s of SECTIONS) {
+  const n = s.groups.reduce((k, g) => k + g.rows.length, 0);
+  prList.child(div().flex_none().mt(8).px(20).py(3).bg(headBg(s.tone)).text_size(11).font_semibold().text_color(toneColor(s.tone)).child(s.name.toUpperCase() + " · " + n));
+  for (const g of s.groups) {
+    if (s.groups.length > 1) prList.child(repoRow(g.repo, g.rows.length));
+    prList.children(g.rows.map((r) => prRow(r, s.tone)));
+  }
+}
+document.getElementById("prs").append(v_flex().h_full().child(prList).n);
+document.getElementById("beta").append(toneChip("Beta", ORANGE).n);
+</script>
+</body>
+</html>

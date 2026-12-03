@@ -186,9 +186,10 @@
 // What a view drew last, as read, is saved (loading.js) and drawn after a
 // restart with its age until its read replaces it.
 //
-// The modules in src/, built into main.js by build.mjs (its header says how
-// and why): shared.js, config.js (the settings file read), settings.js (the
-// settings file: where it lies and how it is written), contexts.js (the top
+// The modules in src/lasso/, built into main.js by build.mjs (its header
+// says how and why): shared.js, config.js (the settings file read),
+// settings.js (the settings file: where it lies and how it is written),
+// contexts.js (the top
 // bar's contexts, tabs and their views), kinds/index.js (view kinds),
 // kinds/board.js (a board's columns and cards), kinds/list.js (a PR or
 // Issues tab's repos: whose they are, those turned off, its rows grouped by
@@ -228,7 +229,7 @@
 // setting.js: the settings page's setting, settingChoice and settingRepos)
 // and this one, the Board, which looks the shape up.
 // Their data logic is plain exported functions, tested with a few UI paths
-// by tests/lasso.test.mjs with node.
+// by tests/lasso/lasso.test.mjs with node.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";

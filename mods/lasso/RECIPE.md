@@ -4,6 +4,8 @@ A board of your own work inside herdr: GitHub Projects v2 views (board, table, r
 requests you review or opened, and Azure DevOps sprints and backlogs, each item with the agent sessions that work on it
 and a dialog that starts a new one. It shows in a tab named "Board", or as a layer in place of the shown tab's content.
 
+lasso is in beta: views and settings may still change between releases.
+
 ![lasso](preview.png)
 
 ## What you see
@@ -46,8 +48,8 @@ and a dialog that starts a new one. It shows in a tab named "Board", or as a lay
 
 ## Built from
 
-- `mods/lasso/`: `main.js` (built from `src/` by `build.mjs`: the modules concatenated in import order into one file, as
-  herdr refuses a module from outside the mod's folder, and `mods/lasso/` holds only what herdr loads), `mod.json`
+- `mods/lasso/`: `main.js` (built from the repository's `src/lasso/` by its `build.mjs`: the modules concatenated in
+  import order into one file, as herdr refuses a module from outside the mod's folder), `mod.json`
   (`{ "place": "none", "title": "Board", "focusable": true }`) and `refresh.svg` (the `↻` icon, tinted with the text
   color).
 - The default export is a `View` drawn with gpui-kit and gpui-base elements. `herdr` functions: `exec` (gh, az, sh),
@@ -68,7 +70,7 @@ and a dialog that starts a new one. It shows in a tab named "Board", or as a lay
 - herdr gives a mod none of `setTimeout`, `structuredClone`, `TextEncoder`, `Intl` or `AbortController`; use `cx.timer`
   and plain code. The tests run the mod with only herdr's globals.
 - In the built file all modules share one scope: two modules must not declare the same top-level name. A module that
-  uses a name it does not import works in `main.js` but not on its own; the tests also run against `src/main.js`.
+  uses a name it does not import works in `main.js` but not on its own; the tests also run against `src/lasso/main.js`.
 - herdr's AppWindow runs every key action a view does not stop as a command of its own and says "unknown command" for
   one it does not know, so the board's root carries its key context only while the board takes Tab, and otherwise
   herdr's own Tab runs.
@@ -92,4 +94,4 @@ and a dialog that starts a new one. It shows in a tab named "Board", or as a lay
   lists that session under "SITZUNG".
 - `e` shows the settings page, and a change there is written to the settings file.
 - In a layout with a board layer, the layer shows the board and `Esc` brings the tab's content back with the keyboard.
-- `mise run test` passes against `mods/lasso/main.js` and `src/main.js`.
+- `mise run test` passes against `mods/lasso/main.js` and `src/lasso/main.js`.

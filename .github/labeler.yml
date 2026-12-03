@@ -5,6 +5,7 @@ area:mod:
       - any-glob-to-any-file:
           - 'src/**'
           - 'mods/**'
+          - 'lib/**'
           - 'build.mjs'
 
 area:tests:

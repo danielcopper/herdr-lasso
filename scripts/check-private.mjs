@@ -21,7 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const { readConfig } = await import(pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), "../src/config.js")).href);
+const { readConfig } = await import(pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), "../src/lasso/config.js")).href);
 
 const list = (v) => (Array.isArray(v) ? v : []);
 const text = (v) => (typeof v === "string" && v.trim() ? [v.trim()] : []);
@@ -169,18 +169,76 @@ function isFile(path) {
   }
 }
 
-// Each line, and each local branch or tag name, that names one of `names`
-// (in any of its forms, in any case and not as part of a longer word):
-// { files, hits: ["[<where>: ]<file>:<line>: <name>", "<ref>: <name>"] },
-// `files` the ones in the worktree that git tracks or would track.
+// git diff's test for a binary file without a diff attribute: a NUL byte in its first 8000 bytes.
+const isBinary = (bytes) => bytes.subarray(0, 8000).includes(0);
+
+// Shorter values match binary data by chance.
+const BINARY_VALUE_MIN = 4;
+const printableAscii = (b) => b === 9 || (b >= 0x20 && b <= 0x7e);
+
+function utf8Length(lead) {
+  if (lead >= 0xc2 && lead <= 0xdf) return 2;
+  if (lead >= 0xe0 && lead <= 0xef) return 3;
+  if (lead >= 0xf0 && lead <= 0xf4) return 4;
+  return 0;
+}
+
+function utf8Char(bytes, i) {
+  const n = utf8Length(bytes[i]);
+  if (!n || i + n > bytes.length) return 0;
+  const slice = bytes.subarray(i, i + n);
+  const ch = slice.toString("utf8");
+  const code = ch.codePointAt(0);
+  return !ch.includes("\u{fffd}") && Buffer.from(ch).equals(slice) && !(code >= 0x80 && code <= 0x9f) ? n : 0;
+}
+
+function textRuns(bytes) {
+  const runs = [];
+  let start = 0;
+  let chars = 0;
+  const end = (i) => {
+    if (chars >= BINARY_VALUE_MIN) runs.push({ at: start, text: bytes.subarray(start, i).toString("utf8") });
+    chars = 0;
+  };
+  for (let i = 0; i < bytes.length;) {
+    const n = printableAscii(bytes[i]) ? 1 : utf8Char(bytes, i);
+    if (!n) {
+      end(i);
+      i++;
+      continue;
+    }
+    if (!chars) start = i;
+    chars++;
+    i += n;
+  }
+  end(bytes.length);
+  return runs;
+}
+
 export function findNames(repo, names) {
   const patterns = names.flatMap((name) => forms(name).map((f) => ({ name, re: new RegExp(`(?<![A-Za-z0-9])${escape(f)}(?![A-Za-z0-9])`, "i") })));
+  // In a binary a value may touch a length byte or a checksum that reads as a letter or digit, so it is not bounded.
+  const binaryPatterns = names
+    .filter((name) => [...name].length >= BINARY_VALUE_MIN)
+    .flatMap((name) => forms(name).map((f) => ({ name, re: new RegExp(escape(f), "i") })));
   const hits = [];
   const scan = (label, content) =>
     content.toString("utf8").split("\n").forEach((line, i) => {
       const named = new Set(patterns.filter(({ re }) => re.test(line)).map(({ name }) => name));
       for (const name of named) hits.push(`${label}:${i + 1}: ${name}`);
     });
+  const scanBinary = (label, bytes) => {
+    for (const { at, text } of textRuns(bytes)) {
+      const named = new Set(binaryPatterns.filter(({ re }) => re.test(text)).map(({ name }) => name));
+      for (const name of named) hits.push(`${label}@${at}: ${name}`);
+    }
+  };
+  let binaries = 0;
+  const scanFile = (label, bytes) => {
+    if (!isBinary(bytes)) return scan(label, bytes);
+    binaries++;
+    scanBinary(label, bytes);
+  };
   const seen = new Set();
   const files = gitText(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     .split("\0")
@@ -189,7 +247,7 @@ export function findNames(repo, names) {
   for (const f of files) {
     const bytes = readFileSync(join(repo, f));
     seen.add(blobId(bytes));
-    scan(f, bytes);
+    scanFile(f, bytes);
   }
   const later = [];
   for (const entry of gitText(repo, ["ls-files", "-s", "-z"]).split("\0").filter(Boolean)) {
@@ -212,14 +270,14 @@ export function findNames(repo, names) {
     wanted.push(blob);
   }
   const read = objects(repo, wanted.map(({ id }) => id));
-  for (const { id, where, path } of wanted) scan(`${where}: ${path}`, read.get(id));
+  for (const { id, where, path } of wanted) scanFile(`${where}: ${path}`, read.get(id));
   for (const commit of commits) scan(`${commit.slice(0, 12)}: message`, git(repo, ["log", "-1", "--format=%B", commit]));
   for (const { name, message } of annotatedTags(repo)) scan(`${name}: message`, message);
   for (const { name } of localRefs(repo)) {
     const named = new Set(patterns.filter(({ re }) => re.test(name)).map((p) => p.name));
     for (const value of named) hits.push(`${name}: ${value}`);
   }
-  return { files, hits };
+  return { files, hits, binaries };
 }
 
 const DIGIT = /[0-9]/;
@@ -342,9 +400,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const read = settingsNames(readFileSync(file, "utf8"), file, codeOwners(repo));
     if (read.error) fail(read.error);
     else {
-      const { files, hits } = findNames(repo, read.names);
-      if (hits.length) fail(`${hits.length} line(s) or name(s) name a value of ${file}:`, hits);
-      else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}`);
+      const { files, hits, binaries } = findNames(repo, read.names);
+      const unread = binaries && read.names.some((name) => [...name].length < BINARY_VALUE_MIN);
+      const skipped = unread ? `; values under ${BINARY_VALUE_MIN} characters were not looked for in the ${binaries} binary file(s) and blob(s)` : "";
+      if (hits.length) fail(`${hits.length} place(s) name a value of ${file}:`, hits);
+      else console.log(`check-private: ${files.length} files, the index, the unpushed commits, the local tags and the names of the local branches and tags name none of the ${read.names.length} values of ${file}${skipped}`);
     }
   }
   const mails = foreignEmails(repo);

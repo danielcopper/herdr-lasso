@@ -160,6 +160,21 @@ test("check-private finds a name in a tracked file and in one git would track, i
   });
 });
 
+test("check-private finds a name in every mod's folder, sources and tests, whatever the mod, and in lib/", () => {
+  const { dir } = repoWith({
+    "src/a/main.js": "// sample-user\n",
+    "mods/a/main.js": "// sample-user\n",
+    "tests/b/b.test.mjs": "// sample-user\n",
+    "mods/b/RECIPE.md": "sample-user\n",
+    "lib/shared.js": "// sample-user\n",
+  });
+  cleaned(dir, () => {
+    assert.deepEqual(findNames(dir, ["sample-user"]).hits, [
+      "lib/shared.js:1: sample-user", "mods/a/main.js:1: sample-user", "mods/b/RECIPE.md:1: sample-user", "src/a/main.js:1: sample-user", "tests/b/b.test.mjs:1: sample-user",
+    ]);
+  });
+});
+
 test("check-private finds a name in the index where it differs from the file, and in a commit no remote has, its files and its message, past a submodule's entry; a pushed commit is not looked at", () => {
   const { dir, git, put } = repoWith({ "a.md": "the board of sample-user\n" });
   cleaned(dir, () => {
@@ -316,6 +331,131 @@ function cli(repo, home, ...args) {
   return [r.status, r.stdout, r.stderr];
 }
 
+test("check-private reads a file or blob git diff would call binary (a NUL byte in its first 8000 bytes) as its runs of 4 or more printable characters, ASCII or UTF-8, and finds there each form of a value of 4 or more characters, in any case and wherever it stands, by file and byte, but no form of a shorter value; a text file is read by line, every value as a whole word", () => {
+  const latin = (s) => Buffer.from(s, "latin1");
+  const png = Buffer.concat([
+    latin("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10\b\x06\0\0\0"), latin("\0\0\0\x22tEXt"), latin("Comment\0made by sample-user"), latin("\x01\x02\0"), Buffer.from("Müller"),
+    latin("\0sample-users\0xsample-user\0 sbox\0"), Buffer.from(" Grün"), latin("\0for Sx and Sxy\0sbox\x89at sbox\x03\0url /a%20b/x\0by M%C3%BC here\0"), Buffer.from("by Mün here\0by M%C3%BCn here\0by SAMPLE-USER here\0"),
+  ]);
+  const notes = latin("a\0b\nthe board of sample-user\n");
+  const edge = Buffer.concat([Buffer.alloc(7999, "x"), latin("\0\nsample-user\n")]);
+  const late = Buffer.concat([Buffer.alloc(8000, "x"), latin("\0\nsample-user\n")]);
+  const { dir } = repoWith({ "a.md": "the board of sample-user\nfor Sx and Sxy\n", "edge.bin": edge, "late.bin": late, "notes.md": notes, "poster.png": png });
+  cleaned(dir, () => {
+    const at = (bytes, text) => bytes.indexOf(Buffer.from(text));
+    assert.deepEqual(findNames(dir, ["sample-user", "Müller", "sbox", "Grün", "Sx", "Sxy", "a b", "Mü", "Mün"]).hits, [
+      "a.md:1: sample-user",
+      "a.md:2: Sx",
+      "a.md:2: Sxy",
+      `edge.bin@${at(edge, "sample-user")}: sample-user`,
+      "late.bin:2: sample-user",
+      `notes.md@${at(notes, "the board")}: sample-user`,
+      `poster.png@${at(png, "made by")}: sample-user`,
+      `poster.png@${at(png, "Müller")}: Müller`,
+      `poster.png@${at(png, "sample-users")}: sample-user`,
+      `poster.png@${at(png, "xsample-user")}: sample-user`,
+      `poster.png@${at(png, " sbox")}: sbox`,
+      `poster.png@${at(png, " Grün")}: Grün`,
+      `poster.png@${png.indexOf(latin("\0sbox\x89")) + 1}: sbox`,
+      `poster.png@${at(png, "at sbox")}: sbox`,
+      `poster.png@${at(png, "by SAMPLE-USER")}: sample-user`,
+    ]);
+  });
+});
+
+test("check-private reads a 3-byte UTF-8 character inside a binary's text run and a 4-byte one that starts it", () => {
+  const latin = (s) => Buffer.from(s, "latin1");
+  const blob = Buffer.concat([latin("\x01\0"), Buffer.from("by left→right here"), latin("\0\x02\0"), Buffer.from("😀 sample-user"), latin("\0")]);
+  const { dir } = repoWith({ "blob.bin": blob });
+  cleaned(dir, () => {
+    assert.deepEqual(findNames(dir, ["left→right", "sample-user"]).hits, [
+      `blob.bin@${blob.indexOf(Buffer.from("by left"))}: left→right`,
+      `blob.bin@${blob.indexOf(Buffer.from("😀"))}: sample-user`,
+    ]);
+  });
+});
+
+test("check-private finds a value that ends a PNG's tEXt chunk whatever its CRC starts with, and a value in a binary blob in the index", () => {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes) => {
+    let c = 0xffffffff;
+    for (const x of bytes) c = table[(c ^ x) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(Buffer.concat([Buffer.from(type), data])));
+    return Buffer.concat([head, Buffer.from(type), data, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0);
+  ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const png = (text) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("tEXt", Buffer.from(text, "latin1")), chunk("IEND", Buffer.alloc(0))]);
+  let n = 0;
+  while (!/[A-Za-z0-9]/.test(String.fromCharCode(crc(Buffer.from(`tEXtAuthor\0build ${n} by sample-user`, "latin1")) >>> 24))) n++;
+  const poster = png(`Author\0build ${n} by sample-user`);
+  const { dir, put } = repoWith({ "poster.png": poster });
+  cleaned(dir, () => {
+    const at = poster.indexOf(Buffer.from("build"));
+    assert.deepEqual(findNames(dir, ["sample-user"]).hits, [`poster.png@${at}: sample-user`]);
+    put("poster.png", png("Author\0build"));
+    assert.deepEqual(findNames(dir, ["sample-user"]).hits, [`index: poster.png@${at}: sample-user`]);
+  });
+});
+
+test("check-private finds a value that starts a GIF's or JPEG's comment right after a length byte that is an ASCII letter or digit", () => {
+  const comment = (length) => `sample-user${" build".padEnd(length - "sample-user".length, "x")}`;
+  const gif = Buffer.concat([Buffer.from("GIF89a\x01\0\x01\0\0\0\0\x21\xfeA", "latin1"), Buffer.from(comment(0x41)), Buffer.from([0, 0x3b])]);
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0, 0x61]), Buffer.from(comment(0x61 - 2)), Buffer.from([0xff, 0xd9, 0, 0])]);
+  const { dir } = repoWith({ "poster.gif": gif, "poster.jpg": jpeg });
+  cleaned(dir, () => {
+    const at = (bytes) => bytes.indexOf(Buffer.from("sample-user")) - 1;
+    assert.deepEqual(findNames(dir, ["sample-user"]).hits, [`poster.gif@${at(gif)}: sample-user`, `poster.jpg@${at(jpeg)}: sample-user`]);
+  });
+});
+
+test("check-private's command names a value in a binary file by file and byte", () => {
+  const png = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\x1ftEXt", "latin1"), Buffer.from("Comment\0for Example Project\0")]);
+  const home = scratch();
+  const { dir } = repoWith({ "poster.png": png });
+  cleaned(home, () =>
+    cleaned(dir, () => {
+      const settings = join(home, "settings.json");
+      writeFileSync(settings, JSON.stringify(SETTINGS));
+      const [status, , output] = cli(dir, home, settings);
+      assert.equal(status, 1);
+      assert.match(output, new RegExp(`^ {2}poster\\.png@${png.indexOf(Buffer.from("for Example"))}: Example Project$`, "m"));
+    }));
+});
+
+test("check-private's command says it did not look for values under 4 characters in the binary files and blobs it read, where there are both", () => {
+  const home = scratch();
+  const { dir, git, put } = repoWith({ "a.md": "nothing private\n" });
+  cleaned(home, () =>
+    cleaned(dir, () => {
+      const short = join(home, "short.json");
+      const long = join(home, "long.json");
+      writeFileSync(short, JSON.stringify({ ...SETTINGS, start: { machine: "box" } }));
+      writeFileSync(long, JSON.stringify({ ...SETTINGS, start: { machine: "sbox" } }));
+      const line = (settings) => cli(dir, home, settings)[1].split("\n").find((l) => l.includes("values of"));
+      assert.match(line(short), /values of [^;]*short\.json$/);
+      put("poster.png", Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "latin1"));
+      git("add", "poster.png");
+      put("poster.png", Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\rIEND", "latin1"));
+      put("logo.png", Buffer.from("\0\0", "latin1"));
+      assert.match(line(short), /values of .*short\.json; values under 4 characters were not looked for in the 3 binary file\(s\) and blob\(s\)$/);
+      assert.match(line(long), /values of [^;]*long\.json$/);
+    }));
+});
+
 test("check-private's command fails where a file names a value, naming file and line, passes where only the code owner is named, refuses a settings file it was given that is not there, and without the default one checks the e-mail addresses alone", () => {
   const home = scratch();
   const { dir, put } = repoWith({ ".github/CODEOWNERS": "* @repo-owner\n", "README.md": "by repo-owner\n" });
@@ -374,7 +514,7 @@ test("check-private's command checks the repository it lies in, wherever it is r
         other.git("commit", "-q", "-m", "feat: x");
         mkdirSync(join(own.dir, "scripts"));
         copyFileSync(SCRIPT, join(own.dir, "scripts/check-private.mjs"));
-        cpSync(resolve(here, "../src"), join(own.dir, "src"), { recursive: true });
+        cpSync(resolve(here, "../src/lasso"), join(own.dir, "src/lasso"), { recursive: true });
         const env = { ...process.env, HOME: home };
         delete env.CHECK_PRIVATE_REPO;
         const r = spawnSync(process.execPath, [QUIET, join(own.dir, "scripts/check-private.mjs")], { cwd: other.dir, encoding: "utf8", env });

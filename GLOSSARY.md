@@ -1,10 +1,27 @@
-# herdr-lasso
+# herdr-mods
 
-A board of one's own work for the herdr desktop app, from GitHub and Azure DevOps, with each item's agent sessions. This
-glossary fixes what the project's terms mean; the UI's German word stands beside a term where the board shows one. The
-decisions behind them are in the issues.
+The owner's mods for the herdr desktop app. The first is lasso, a board of one's own work from GitHub and Azure DevOps,
+with each item's agent sessions. This glossary fixes what the project's terms mean; the UI's German word stands beside a
+term where the board shows one. The decisions behind them are in the issues.
 
 ## Language
+
+### The collection
+
+**Mod**:\
+One herdr mod of this repository, with its own version and releases: its **mod folder**, its modules in `src/<name>/`
+and its tests in `tests/<name>/`.\
+_Avoid_: plugin, package
+
+**Mod folder**:\
+A mod's `mods/<name>/`: exactly the folder herdr loads (the built `main.js`, `mod.json`, its assets, `RECIPE.md` and
+`preview.png`), with the `version.txt` and `CHANGELOG.md` release-please writes there; a link in
+`~/.config/herdr-app/mods/` and the release archive point to it.\
+_Avoid_: load folder, dist, output folder
+
+**Library** (`lib/`):\
+The modules more than one mod imports. The build puts those a mod imports into that mod's built `main.js`.\
+_Avoid_: shared, common, utils
 
 ### Where the board shows
 
@@ -141,4 +158,4 @@ The line at the bottom that names the keys of what shows.
 
 **Command menu**:\
 The menu `:` opens: every action that can run now, under a heading for what it acts on. The keys, the hint line and the
-menu read one **action table** (`src/commands.js`).
+menu read one **action table** (`src/lasso/commands.js`).

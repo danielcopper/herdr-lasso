@@ -3,9 +3,10 @@
   "release-type": "simple",
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": false,
-  "include-component-in-tag": false,
+  "include-component-in-tag": true,
   "packages": {
-    ".": {
+    "mods/lasso": {
+      "component": "lasso",
       "initial-version": "0.1.0",
       "changelog-path": "CHANGELOG.md"
     }

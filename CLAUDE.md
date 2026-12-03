@@ -1,8 +1,12 @@
-# herdr-lasso — a board of one's own work for herdr
+# herdr-mods — the owner's mods for herdr
 
 ## What This Is
 
-lasso is a mod for the herdr desktop app: a board of the user's own work from GitHub (Projects v2 views as board, table
+The owner's mods for the herdr desktop app, each in its own folder under `mods/`, with its own version and releases. The
+mods depend on each other as little as the design allows; where one has to take account of another, it reads a neutral
+mark herdr carries, never the other mod's internals.
+
+**lasso** (`mods/lasso/`), the first mod: a board of the user's own work from GitHub (Projects v2 views as board, table
 and roadmap, an owner's Issues tab, a PR tab in sections of GitHub searches) and Azure DevOps (a team's Sprint as a
 taskboard and its Backlog), read through `gh` and `az` with herdr's `exec`, with each item's agent sessions (herdr's
 panes and Claude Code's sessions) and a start dialog that opens a new one. It shows in a tab "Board" or as a layout's
@@ -28,19 +32,19 @@ opened by `> [!NOTE]` / `> Added by the maintainer.`
 ## Development
 
 - **Setup** `mise run setup` (the tools `mise.toml` pins, and `core.hooksPath .githooks`) · **Build** `mise run build`
-  (`node build.mjs`) · **Tests** `mise run test` (`scripts/test.sh`: node's test runner under its permission model,
-  against `mods/lasso/main.js` and again against `src/main.js`) · **Lint** `mise run lint` (the Markdown format, deno's
-  `fmt --check`) · **Private names** `mise run check-private`.
-- **Layout**: `src/` the modules (`main.js` the entry and the Board class; `config.js` and `settings.js` the settings
-  file; `contexts.js` the top bar; `kinds/` what each view kind holds; `sources/` GitHub and Azure; `actions/` the
-  writes and the start; `ui/` drawing: `shapes/` per view kind, `modals/` the dialogs, `settings/` the settings page);
-  `build.mjs` builds them into `mods/lasso/main.js`; `mods/lasso/` is exactly the folder herdr loads, and users copy;
-  `tests/lasso.test.mjs` with its sample answers in `tests/lasso-fixtures/`; `scripts/` the test runner and
-  check-private.
-- **The build** concatenates the modules without a bundler, under the rules the header of `build.mjs` names (plain
-  `import { a } from "./x.js"`, imports at the top, no two modules with the same top-level name, every module reached
-  from the entry). `mods/lasso/main.js` is its output: never edit it by hand, rebuild and commit it with the change in
-  `src/`. CI fails where it differs from a fresh build.
+  (`node build.mjs`: every mod) · **Tests** `mise run test` (`scripts/test.sh`: node's test runner under its permission
+  model, the repository's tests, then each mod's against its `mods/<name>/main.js` and again against its
+  `src/<name>/main.js`) · **Lint** `mise run lint` (the Markdown format, deno's `fmt --check`) · **Private names**
+  `mise run check-private`.
+- **Layout**: README, "Develop". lasso's: `src/lasso/` (`main.js` the entry and the Board class; `config.js` and
+  `settings.js` the settings file; `contexts.js` the top bar; `kinds/` what each view kind holds; `sources/` GitHub and
+  Azure; `actions/` the writes and the start; `ui/` drawing: `shapes/` per view kind, `modals/` the dialogs, `settings/`
+  the settings page); `mods/lasso/` its mod folder; `tests/lasso/lasso.test.mjs` with its sample answers in
+  `tests/lasso/fixtures/`.
+- **Colors**: README, "Develop". Theme code and theme fixtures move to `lib/` when a second mod needs them.
+- **The build** concatenates a mod's modules, and the `lib/` modules it imports, without a bundler, under the rules the
+  header of `build.mjs` names. `mods/<name>/main.js` is its output: never edit it by hand, rebuild and commit it with
+  the change in `src/` or `lib/`. CI fails where it differs from a fresh build.
 - **herdr's globals only**: a mod gets no `setTimeout`, `structuredClone`, `TextEncoder`, `Intl` or `AbortController`;
   the tests delete every global herdr does not give and stub `gpui-kit`, `gpui-base` and `herdr` with a fake host.
 - **Sample names only**: tests, fixtures and docs use `sample-user`, `sample-org`, `Example Project` and the like, never
@@ -49,10 +53,11 @@ opened by `> [!NOTE]` / `> Added by the maintainer.`
   repository against your own settings file, and the e-mail addresses of the commits no remote has and of the local tags
   (what it takes and where it looks: README, "Develop"); the pre-push hook runs it before every push.
 - **UI text** stays German until the English UI lands; code, comments, docs and commits are English.
-- **Release** is release-please (`simple`): the version and `CHANGELOG.md` are its output, never edited by hand; a
-  release attaches `mods/lasso/` as an archive.
-- **The pre-commit hook** formats the staged Markdown files deno.json covers (deno fmt), and stops the commit when the
-  formatter fails; a file it would change that also has unstaged changes is committed as staged and named.
+- **Release** is release-please (`simple`), one package per mod: a mod's `version.txt` and `CHANGELOG.md` are its
+  output, never edited by hand; its tag and archive: README, "Develop".
+- **The pre-commit hook** formats the staged Markdown files deno.json covers (deno fmt; not a mod's `CHANGELOG.md`), and
+  stops the commit when the formatter fails; a file it would change that also has unstaged changes is committed as
+  staged and named.
 
 ## Pipeline
 
@@ -62,6 +67,6 @@ opened by `> [!NOTE]` / `> Added by the maintainer.`
 - **Agent rules**:
   - On the Steam Deck, never start a second test run while one is going.
   - Scratch files never go in the worktree — `deno fmt --check` reads every Markdown file, and `build.mjs` refuses a
-    module under `src/` that nothing imports.
+    module under `src/` or `lib/` that nothing imports.
   - Never read or print the user's `~/.config/herdr-app/lasso/settings.json` beyond what check-private does.
   - Stop only the processes you started, by PID.
