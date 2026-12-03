@@ -176,10 +176,16 @@ const isBinary = (bytes) => bytes.subarray(0, 8000).includes(0);
 const BINARY_VALUE_MIN = 4;
 const printableAscii = (b) => b === 9 || (b >= 0x20 && b <= 0x7e);
 
+function utf8Length(lead) {
+  if (lead >= 0xc2 && lead <= 0xdf) return 2;
+  if (lead >= 0xe0 && lead <= 0xef) return 3;
+  if (lead >= 0xf0 && lead <= 0xf4) return 4;
+  return 0;
+}
+
 // The byte length of a UTF-8 character at `i` that is no control, else 0.
 function utf8Char(bytes, i) {
-  const b = bytes[i];
-  const n = b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 0;
+  const n = utf8Length(bytes[i]);
   if (!n || i + n > bytes.length) return 0;
   const slice = bytes.subarray(i, i + n);
   const ch = slice.toString("utf8");
