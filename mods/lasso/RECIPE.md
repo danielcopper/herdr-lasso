@@ -4,6 +4,8 @@ A board of your own work inside herdr: GitHub Projects v2 views (board, table, r
 requests you review or opened, and Azure DevOps sprints and backlogs, each item with the agent sessions that work on it
 and a dialog that starts a new one. It shows in a tab named "Board", or as a layer in place of the shown tab's content.
 
+lasso is in beta: views and settings may still change between releases.
+
 ![lasso](preview.png)
 
 ## What you see

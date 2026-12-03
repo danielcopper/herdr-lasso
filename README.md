@@ -20,6 +20,8 @@ Everything below but "Develop" and "License" is about lasso.
 lasso is a mod for the [herdr](https://herdr.dev) desktop app: a board of your own work, read from GitHub and Azure
 DevOps with `gh` and `az`, and the agent sessions that work on each item.
 
+lasso is in beta: views and settings may still change between releases.
+
 - **GitHub:** a tab per Projects v2 project, with its saved views as GitHub has them: Board (columns and swimlanes),
   Table and Roadmap (drawn as a table); an Issues tab of an owner's issues, open and closed, grouped by repo; a PR tab
   of the pull requests you review, opened or reviewed, in sections of your own GitHub searches, each marked where you
