@@ -772,6 +772,10 @@ cd ~/Repos/herdr-mods && mise run setup
   there. By hand it needs a row in the table of mods at the top, an option in the Mod field of the issue templates in
   `.github/ISSUE_TEMPLATE/`, a section of its own under "Scope" in `SECURITY.md` and a paragraph in "What This Is" in
   `CLAUDE.md`.
+- **Preview**: a mod's `preview.png` is rendered from `previews/<name>/index.html`, a replica of the mod drawn in HTML
+  with its own sizes and theme colors and example names, by `scripts/render-preview.sh <name>` (headless Firefox: a
+  `firefox` on the PATH, else the flatpak `org.mozilla.firefox`). Its fonts are herdr's, beside it with their licences.
+  Render it again when what it shows changes; CI does not.
 - **Colors**: a mod draws only in the theme's colors or tints of them, and its tests cover at least one copper theme
   (copper-dark, copper-light) and one theme without copper's colors, as lasso's do: its test "UI: each draw takes its
   colors from the theme it draws in, after a switch of the theme too: label chips by their color's hue, priorities,
