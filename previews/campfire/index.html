@@ -4,47 +4,27 @@
 <meta charset="utf-8">
 <title>campfire</title>
 <style>
+@font-face { font-family: "Geist"; src: url("fonts/Geist.ttf"); font-display: swap; }
 * { box-sizing: border-box; margin: 0; }
 html, body { width: 1600px; height: 1000px; overflow: hidden; background: #14121d; }
-body { position: relative; font-family: sans-serif; color: #e0def4; }
-.caption { position: absolute; font-size: 15px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa7c5; }
-.term { position: absolute; left: 20px; top: 46px; width: 700px; height: 600px; padding: 18px; background: #1f1d2e; border-radius: 10px; font: 14px/1.5 monospace; color: #aaa7c5; white-space: pre; overflow: hidden; }
-.chat { position: absolute; left: 736px; top: 46px; width: 844px; height: 934px; background: #1f1d2e; border-radius: 10px; font-size: 15px; line-height: 1.55; overflow: hidden; }
-.col { width: 760px; margin: 0 auto; padding: 24px 0; display: flex; flex-direction: column; gap: 14px; }
-.user { align-self: flex-end; max-width: 560px; padding: 9px 14px; border-radius: 14px; background: #2d2a42; }
-.answer p + p, .answer p + ul, .answer ul + p, .answer p + table { margin-top: 8px; }
-.answer ul { padding-left: 22px; }
-.answer code { font-family: monospace; font-size: 13.5px; background: #26233a; padding: 1px 5px; border-radius: 4px; }
-.answer table { border-collapse: collapse; }
-.answer th, .answer td { border: 1px solid #423e59; padding: 4px 10px; text-align: left; }
-.veil { position: absolute; left: 0; top: 600px; width: 736px; height: 400px; background: linear-gradient(180deg, rgba(20, 18, 29, 0) 0%, #14121d 22%); }
-.title { position: absolute; left: 60px; top: 700px; width: 600px; }
+body { position: relative; font-family: "Geist", sans-serif; color: #e0def4; }
+.shot { position: absolute; inset: 0; width: 1600px; height: 1000px; object-fit: cover; object-position: center top; }
+.veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 18, 29, 0) 48%, rgba(20, 18, 29, 0.92) 64%, #14121d 72%); }
+.title { position: absolute; left: 80px; top: 690px; width: 620px; }
 .brand { display: flex; align-items: center; gap: 14px; font-size: 24px; letter-spacing: 0.06em; color: #aaa7c5; }
 .mark { width: 8px; height: 30px; background: #eea67d; }
-h1 { margin: 14px 0 18px; font-size: 112px; font-weight: 700; line-height: 0.95; letter-spacing: -0.04em; }
-.lede { font-size: 24px; line-height: 1.35; }
+.name { display: flex; align-items: center; gap: 28px; margin: 14px 0 18px; }
+h1 { font-size: 112px; font-weight: 700; line-height: 0.95; letter-spacing: -0.04em; color: #e0def4; }
+.beta { padding: 0 7px; border-radius: 9px; font-size: 11px; line-height: 1.618; color: #e9af8f; background: #31231b; zoom: 2.2; }
+.lede { font-size: 24px; line-height: 1.35; color: #e0def4; }
 </style>
 </head>
 <body>
-<div class="caption" style="left: 20px; top: 17px">Terminal</div>
-<div class="term">~/Repos/tender $ claude
-
-&gt; In tender stimmt die Spielzeit nicht mehr, seit wir die
-  Zeitzone umgestellt haben. Schau bitte nach.
-
-● Ich lese src/time.js und die Tests …</div>
-<div class="caption" style="left: 738px; top: 17px">Chat</div>
-<div class="chat"><div class="col">
-  <div class="user">In tender stimmt die Spielzeit nicht mehr, seit wir die Zeitzone umgestellt haben. Schau bitte nach.</div>
-  <div class="answer"><p>Ich habe zwei Stellen gefunden:</p><ul><li><code>src/time.js</code> rechnet falsch um: es nimmt die Ortszeit statt UTC.</li><li><code>tests/time.test.js</code> prüft nur Winterzeit.</li></ul><p>Ich korrigiere beide.</p></div>
-  <div class="answer"><p>Erledigt. So sieht es jetzt aus:</p><table><tr><th>Datei</th><th>Vorher</th><th>Nachher</th></tr><tr><td><code>src/time.js</code></td><td>Ortszeit</td><td>UTC</td></tr><tr><td><code>tests/time.test.js</code></td><td>Winterzeit</td><td>beide Zeiten</td></tr></table></div>
-  <div class="user">Danke! Und wie viele Stunden habe ich diese Woche gespielt?</div>
-  <div class="answer"><p>Diese Woche sind es <strong>11 Stunden 40 Minuten</strong>, die meisten davon am Samstag.</p></div>
-</div></div>
+<img class="shot" src="screenshot.png" alt="">
 <div class="veil"></div>
 <div class="title">
   <div class="brand"><span class="mark"></span>HERDR MOD</div>
-  <h1>campfire</h1>
+  <div class="name"><h1>campfire</h1><span class="beta">Beta</span></div>
   <p class="lede">The conversation of a Claude Code session in a herdr terminal, as a chat beside it.</p>
 </div>
 </body>

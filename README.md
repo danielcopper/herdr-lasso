@@ -811,9 +811,10 @@ cd ~/Repos/herdr-mods && mise run setup
   `release-please-config.json` (which writes its version into `.claude-plugin/plugin.json`) and, for its helper, tests
   in `tests/<name>/`.
 - **Preview**: a mod's `preview.png` is rendered from `previews/<name>/index.html`, a replica of the mod drawn in HTML
-  with its own sizes and theme colors and example names, by `scripts/render-preview.sh <name>` (headless Firefox: a
-  `firefox` on the PATH, else the flatpak `org.mozilla.firefox`). Its fonts are herdr's, beside it with their licences.
-  Render it again when what it shows changes; CI does not.
+  with its own sizes and theme colors and example names, or a screenshot of the mod in herdr with sample content, framed
+  in HTML (campfire's), by `scripts/render-preview.sh <name>` (headless Firefox: a `firefox` on the PATH, else the
+  flatpak `org.mozilla.firefox`). Its fonts are herdr's, beside it with their licences. Render it again when what it
+  shows changes; CI does not.
 - **Colors**: a mod draws only in the theme's colors or tints of them, and its tests cover at least one copper theme
   (copper-dark, copper-light) and one theme without copper's colors, as lasso's do: its test "UI: each draw takes its
   colors from the theme it draws in, after a switch of the theme too: label chips by their color's hue, priorities,
