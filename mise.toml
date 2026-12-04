@@ -19,6 +19,10 @@ run = "node build.mjs --check"
 description = "Run the repository's tests, then each mod's against mods/<name>/main.js and src/<name>/main.js"
 run = "bash scripts/test.sh"
 
+[tasks.coverage]
+description = "Write coverage/lcov.info from the repository's tests and each mod's against src/<name>/main.js"
+run = "bash scripts/coverage.sh"
+
 [tasks.lint]
 description = "Check the Markdown formatting"
 run = "deno fmt --check"
@@ -36,6 +40,7 @@ description = "Run every check in ci.yml, one after the other"
 run = [
   { task = "build:check" },
   { task = "test" },
+  { task = "coverage" },
   { task = "lint" },
   { task = "secrets" },
 ]

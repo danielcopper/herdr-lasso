@@ -41,6 +41,17 @@ jobs:
       - name: Run the repository's tests and each mod's, against mods/<name>/main.js and src/<name>/main.js
         run: bash scripts/test.sh
 
+      # Sonar reads it: the `sonarcloud` job below and, for a fork's PR,
+      # sonarcloud-fork-pr.yml take it from this job's artifact.
+      - name: Measure the coverage
+        run: bash scripts/coverage.sh
+
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage/lcov.info
+
   markdown-format:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -65,3 +76,59 @@ jobs:
 
       - name: Scan the history for secrets
         run: gitleaks git --redact --no-banner
+
+  # A fork's PR only: sonarcloud-fork-pr.yml reads the PR number from this
+  # artifact and checks it against the API.
+  pr-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
+    steps:
+      - name: Record the PR number
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir pr-metadata
+          echo "$PR_NUMBER" > pr-metadata/pr-number
+
+      - name: Upload PR metadata artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-metadata
+          path: pr-metadata/
+
+  # Runs on every push to main and every pull request whose head is a branch of
+  # this repository, Renovate's included. A fork's run gets no secrets, so a
+  # fork's PR is skipped here and scanned by sonarcloud-fork-pr.yml once CI has
+  # succeeded, with the PR number in `pr-metadata`.
+  #
+  # A failed quality gate blocks the merge through `SonarCloud Code Analysis`,
+  # the SonarCloud app's own check. The app posts it only once an analysis has
+  # run — this job's on a branch's PR, sonarcloud-fork-pr.yml's on a fork's —
+  # so a scan that never analysed leaves the check unreported, which blocks as
+  # well.
+  sonarcloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [test]
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Sonar needs full history to attribute new code to the right commits.
+          fetch-depth: 0
+
+      - name: Download coverage artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-report
+          path: coverage
+
+      - name: SonarQube Cloud scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
