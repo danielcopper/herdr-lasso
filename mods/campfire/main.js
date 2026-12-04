@@ -521,13 +521,15 @@ export function shownDescription(text, format) {
 export const BUBBLE_WIDTH = 560;
 export const TEXT_SIZE = 13.5;
 
+export const shownText = (row) => shownDescription(row.text, "markdown") ?? "";
+
 export function drawRow(row, t, prefix) {
   if (row.kind === "user") {
     return h_flex().w_full().justify_end()
       .child(div().max_w(BUBBLE_WIDTH).px(13).py(8).rounded(14).bg(t.raised).text_size(TEXT_SIZE).text_color(t.foreground).child(row.text));
   }
   return div().w_full().text_size(TEXT_SIZE).text_color(t.foreground)
-    .child(TextView.markdown(`${prefix}-${row.id}`, shownDescription(row.text, "markdown") ?? "").selectable(true));
+    .child(TextView.markdown(`${prefix}-${row.id}`, shownText(row)).selectable(true));
 }
 
 // ==== lib/zoom.js ====
@@ -544,11 +546,14 @@ export const COLUMN = 760;
 export const LIST_PADDING = 24;
 export const ROW_GAP = 12;
 export const MEASURE_BATCH = 12;
+export const MEASURE_REPORTS = 8;
 export const NEAR_END = 12;
 export const ESTIMATED_HEIGHT = 44;
 export const WATCH_MS = 1000;
 export const FETCH_TIMEOUT_MS = 15000;
 const MEASURE_OFFSET = -20000;
+// gpui-kit text/state.rs MAX_SYNC_FULL_REPLACE_BYTES (v0.1.20): a longer Markdown text parses in the background.
+const SYNC_MARKDOWN_BYTES = 4096;
 
 export const NOTICES = {
   noTerminal: "Kein Terminal: öffne den Chat neben dem Terminal einer Claude-Code-Sitzung.",
@@ -561,6 +566,16 @@ export const NOTICES = {
 
 const measureKey = (row) => `${row.id}:${row.text.length}`;
 
+function utf8Bytes(text) {
+  let bytes = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0);
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+const parsesLate = (row) => row.kind !== "user" && utf8Bytes(shownText(row)) > SYNC_MARKDOWN_BYTES;
+
 export default class Campfire extends View {
   init(_props, cx) {
     this.terminal = props()?.terminal ?? focused()?.terminal ?? null;
@@ -568,6 +583,7 @@ export default class Campfire extends View {
     this.status = this.terminal ? "noHelper" : "noTerminal";
     this.reason = "";
     this.rows = [];
+    this.late = new Set();
     this.dropped = 0;
     this.heights = {};
     this.lastHeight = {};
@@ -607,6 +623,7 @@ export default class Campfire extends View {
     this.status = status;
     this.reason = reason;
     this.rows = rows;
+    this.late = new Set(rows.filter(parsesLate).map((row) => row.id));
     this.dropped = dropped;
     this.heights = {};
     this.lastHeight = {};
@@ -632,15 +649,16 @@ export default class Campfire extends View {
   }
 
   // herdr reports window pixels: scaling by the given width over the reported
-  // one undoes the zoom. A first layout can differ from the settled one (large
-  // Markdown parses in the background), so a height counts once two reports agree.
+  // one undoes the zoom.
   measured(row, column, width, size, cx) {
     const key = measureKey(row);
     if (column !== this.measuredColumn) return;
     const height = (size.width > 0 ? (size.height * width) / size.width : size.height) - ROW_GAP;
     const last = this.reports[key];
-    this.reports[key] = { height, round: ++this.reported };
-    if (last && Math.abs(last.height - height) <= 0.5) {
+    const count = (last?.count ?? 0) + 1;
+    this.reports[key] = { height, round: ++this.reported, count };
+    const agreed = last && Math.abs(last.height - height) <= 0.5;
+    if (key in this.heights || agreed || count >= MEASURE_REPORTS) {
       this.heights[key] = height;
       this.lastHeight[row.id] = height;
       if (this.follow) this.scroll.scroll_to_bottom();
@@ -657,13 +675,13 @@ export default class Campfire extends View {
       .child(div().w_full().max_w(COLUMN).child(drawRow(row, t, prefix)));
   }
 
-  // herdr's SizeObserver reports a size only when it differs from the last
-  // one under the element's id, so each report gives the observer a new id.
+  // herdr-shell materialize.rs SizeObserver (v0.1.20) reports a size only when it changes under the id: a new id asks again.
   measure(row, t, column, width) {
     const key = measureKey(row);
+    const observer = key in this.heights ? "watched" : (this.reports[key]?.round ?? 0);
     return div().id(`measure-${key}`).relative().w(width).flex_none()
       .child(this.wrap(row, t, "measure"))
-      .child(div().id(`measure-${key}:${this.reports[key]?.round ?? 0}`).absolute().inset_0()
+      .child(div().id(`measure-${key}:${observer}`).absolute().inset_0()
         .on_size_change((size, cx) => this.measured(row, column, width, size, cx)));
   }
 
@@ -676,7 +694,8 @@ export default class Campfire extends View {
       this.reports = {};
       this.measuredColumn = column;
     }
-    const pending = rows.filter((row) => !(measureKey(row) in this.heights)).slice(-MEASURE_BATCH);
+    const pending = new Set(rows.filter((row) => !(measureKey(row) in this.heights)).slice(-MEASURE_BATCH));
+    const measured = rows.filter((row) => pending.has(row) || (this.late.has(row.id) && measureKey(row) in this.heights));
     const ready = this.shown || rows.slice(-NEAR_END).every((row) => measureKey(row) in this.heights);
     this.shown = ready;
     const sizes = rows.map((row) => (this.heights[measureKey(row)] ?? this.lastHeight[row.id] ?? ESTIMATED_HEIGHT) + ROW_GAP);
@@ -685,9 +704,9 @@ export default class Campfire extends View {
       .child(v_virtual_list("campfire-rows", rows.length, sizes, (i) => rows[i].id, (range) => rows.slice(range.start, range.end).map((row) => this.wrap(row, t)))
         .track_scroll(this.scroll).size_full())
       .child(Scrollbar.vertical("campfire-rows").absolute().inset_0());
-    if (pending.length) {
+    if (measured.length) {
       body = body.child(v_flex().id("campfire-measure").absolute().top(0).left(MEASURE_OFFSET).w(width)
-        .children(pending.map((row) => this.measure(row, t, column, width))));
+        .children(measured.map((row) => this.measure(row, t, column, width))));
     }
     return body;
   }

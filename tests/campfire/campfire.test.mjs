@@ -287,7 +287,7 @@ test("a row is measured in the shape it is drawn in: the drawn row's wrappers, a
   });
 });
 
-test("a row whose first layout differs from its settled one stays measured until two reports agree, and is placed at its settled height", async () => {
+test("a row stays measured until two reports in a row agree, and is placed at the height they agree on", async () => {
   const { view, cx } = await loadedChat();
   resized(view.render(), { width: 500, height: 800 }, cx);
   const seen = new Set();
@@ -299,7 +299,7 @@ test("a row whose first layout differs from its settled one stays measured until
   assert.deepEqual(listOf(view.render()).sizes, placedAsMeasured());
 });
 
-test("a report from a row measured at the list's former width does not count toward its height at the new one", async () => {
+test("a report from a row measured at the column's former width does not count toward its height at the new one", async () => {
   const { view, cx } = await loadedChat();
   resized(view.render(), { width: 500, height: 800 }, cx);
   const [former] = measuring(view.render());
@@ -309,6 +309,38 @@ test("a report from a row measured at the list's former width does not count tow
   resized(current, { width: 700, height: 50 }, cx);
   assert.equal(measuring(view.render())[0].with.id[0].split(":")[0], current.with.id[0].split(":")[0], "still measured");
   assert.equal(listOf(view.render()).sizes[0], chat.ESTIMATED_HEIGHT + chat.ROW_GAP);
+});
+
+test("a row of Markdown over 4 KiB, which herdr parses after its first layout, stays measured once placed, and a later report replaces its height", async () => {
+  const { view, cx, host } = await openChat();
+  const rows = [{ id: "kept", kind: "answer", text: "x".repeat(4096) }, { id: "late", kind: "answer", text: "ü".repeat(2049) }];
+  await host.answer(ok(JSON.stringify({ rows })));
+  const frames = {};
+  const unparsedThenSettled = (el) => {
+    const id = rowIdOf(el);
+    frames[id] = (frames[id] ?? 0) + 1;
+    return id === "late" && frames[id] > 3 ? 400 : 100;
+  };
+  for (let i = 0; i < 6; i++) frame(view, cx, unparsedThenSettled);
+  const tree = view.render();
+  assert.equal(byId(tree, "campfire-list").with.invisible, undefined);
+  assert.deepEqual(listOf(tree).sizes, [100 + chat.ROW_GAP, 400 + chat.ROW_GAP]);
+  assert.deepEqual(measuring(tree).map(rowIdOf), ["late"], "4096 bytes parse at once; 4098 do not");
+});
+
+test(`a row whose reports keep alternating is placed at its last one after ${chat.MEASURE_REPORTS} reports, so the list does not stay hidden`, async () => {
+  const { view, cx } = await loadedChat();
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  const reports = {};
+  const alternating = (el) => {
+    const id = rowIdOf(el);
+    reports[id] = (reports[id] ?? 0) + 1;
+    return id === "a2" ? [96, 120][reports[id] % 2] : heightOf(el);
+  };
+  measureAll(view, cx, alternating);
+  const tree = view.render();
+  assert.equal(byId(tree, "campfire-list").with.invisible, undefined);
+  assert.equal(listOf(tree).sizes[1], [96, 120][chat.MEASURE_REPORTS % 2] + chat.ROW_GAP);
 });
 
 test("a new conversation in the terminal, its rows' ids and texts as before, is measured afresh", async () => {
