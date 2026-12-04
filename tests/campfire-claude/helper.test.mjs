@@ -146,6 +146,32 @@ test("a built-in command's output keeps its line breaks, as Markdown hard breaks
   ]);
 });
 
+test("a shell command the person ran with ! is served as its bubble, ! <command>, and what it wrote as a code block, stdout then stderr, escape codes taken out, its fence longer than any run of backticks in it; an empty output is not served", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const ran = (uuid, parentUuid, content) => ({ ...local, uuid, parentUuid, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content } });
+  const helper = startHelper({
+    lines: [
+      ran("s1", null, "<bash-input>git status --short\n  && git diff --stat </bash-input>"),
+      ran("s2", "s1", "<bash-stdout></bash-stdout><bash-stderr>fatal: not a git repository</bash-stderr>"),
+      ran("s3", "s2", "<bash-input>touch notes.md</bash-input>"),
+      ran("s4", "s3", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+      ran("s5", "s4", "<bash-input>cat README.md</bash-input>"),
+      ran("s6", "s5", "<bash-stdout>\n\x1b]8;;https://example.com\x07Example\x1b]8;;\x07\x1b[K\n```js\n  run()\n```\n</bash-stdout><bash-stderr>\x1b[33mwarning\x1b[0m: ``` in a quote\n</bash-stderr>"),
+      ran("s7", "s6", "<bash-stderr>Command timed out</bash-stderr>"),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows, [
+    { id: "s1", kind: "user", text: "! git status --short\n  && git diff --stat" },
+    { id: "s2", kind: "output", text: "```\nfatal: not a git repository\n```" },
+    { id: "s3", kind: "user", text: "! touch notes.md" },
+    { id: "s5", kind: "user", text: "! cat README.md" },
+    { id: "s6", kind: "output", text: "````\nExample\n```js\n  run()\n```\nwarning: ``` in a quote\n````" },
+    { id: "s7", kind: "output", text: "```\nCommand timed out\n```" },
+  ]);
+});
+
 test("the helper process answers nothing on its port without its token in the request's header", async () => {
   const helper = startHelper();
   const address = await addressOf(helper);

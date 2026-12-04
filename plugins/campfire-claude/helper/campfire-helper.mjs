@@ -6,9 +6,9 @@
 // http://127.0.0.1:<port>#<token>. GET /conversation with the token in the
 // x-campfire-token header answers { rows: [{ id, kind, text }] }, kind "user"
 // for a message the person typed or a command they ran, "answer" for an
-// answer's text and "output" for what a built-in command wrote, in the order
-// the transcript holds them; where it cannot read
-// the transcript, 500 { error }, the error also on stderr.
+// answer's text and "output" for what a built-in or shell command wrote, in
+// the order the transcript holds them; where it cannot read the transcript,
+// 500 { error }, the error also on stderr.
 
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
@@ -51,6 +51,30 @@ const outputOf = (text) => OUTPUT.exec(text)?.[1].replace(COLORS, "").trim();
 // The chat draws an output as Markdown, which joins a paragraph's lines.
 const hardBreaks = (text) => text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 
+const SHELL = /^\s*<bash-(?:input|stdout|stderr)>/;
+const SHELL_INPUT = /^\s*<bash-input>([\s\S]*?)<\/bash-input>\s*$/;
+const SHELL_STREAMS = [/<bash-stdout>([\s\S]*?)<\/bash-stdout>/, /<bash-stderr>([\s\S]*?)<\/bash-stderr>/];
+const ESCAPES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+const OUTER_BLANKS = /^(?:[ \t]*\r?\n)+|\s+$/g;
+
+function codeBlock(text) {
+  let longest = 2;
+  for (const [run] of text.matchAll(/`+/g)) longest = Math.max(longest, run.length);
+  const fence = "`".repeat(longest + 1);
+  return `${fence}\n${text}\n${fence}`;
+}
+
+// Claude Code saves a `!` command as a user row without an origin, and what it
+// wrote as the row after it.
+function shellRowOf(line, text) {
+  const command = SHELL_INPUT.exec(text)?.[1].trim();
+  if (command !== undefined) return command ? { id: line.uuid, kind: "user", text: `! ${command}` } : null;
+  const output = SHELL_STREAMS.map((stream) => (stream.exec(text)?.[1] ?? "").replace(ESCAPES, "").replace(OUTER_BLANKS, ""))
+    .filter(Boolean)
+    .join("\n");
+  return output ? { id: line.uuid, kind: "output", text: codeBlock(output) } : null;
+}
+
 const textOf = (content) =>
   typeof content === "string"
     ? content
@@ -82,7 +106,8 @@ function rowOf(line, displayOnly) {
       const typed = commandOf(text);
       return typed.trim() ? { id: line.uuid, kind: "user", text: typed } : null;
     }
-    return line.origin ? null : commandRowOf(line, text, displayOnly);
+    if (line.origin) return null;
+    return SHELL.test(text) ? shellRowOf(line, text) : commandRowOf(line, text, displayOnly);
   }
   if (line.type === "assistant") {
     const text = textOf(line.message?.content);

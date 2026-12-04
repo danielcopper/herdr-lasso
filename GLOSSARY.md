@@ -40,9 +40,9 @@ terminal.\
 _Avoid_: transcript view, log
 
 **Conversation** ("Gespräch"):\
-What the chat shows of a session: its **rows**, each a message typed at the prompt or a slash command run there, drawn
-as a **bubble**, or an answer's text or what a built-in command wrote, drawn as Markdown. Tool steps, thinking and the
-session's own notes are not part of it.\
+What the chat shows of a session: its **rows**, each a message typed at the prompt, or a slash command or a shell
+command (`!`) run there, drawn as a **bubble**, or an answer's text or what a built-in or shell command wrote, drawn as
+Markdown (a shell command's as a code block). Tool steps, thinking and the session's own notes are not part of it.\
 _Avoid_: transcript (that is Claude Code's file), history
 
 **Helper process**:\

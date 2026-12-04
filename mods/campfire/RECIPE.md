@@ -13,8 +13,9 @@ campfire is in beta: what it shows and how it behaves may still change between r
 ## What you see
 
 - A column up to 760 px wide in the middle of the pane: your messages as bubbles at the right, on the theme's raised
-  color, a slash command you ran as `/<command> <arguments>`; each answer's text, and what a built-in command such as
-  `/context` wrote, across the column, selectable.
+  color, a slash command you ran as `/<command> <arguments>`, a shell command you ran with `!` as `! <command>`; each
+  answer's text, what a built-in command such as `/context` wrote, and what a shell command wrote as a code block,
+  across the column, selectable.
 - The list opens at its newest row. It stays hidden until the rows near its end are measured, so it does not jump; after
   a change of width or zoom it stays shown, its rows at their last heights until they are measured anew.
 - Without a conversation a line in the middle says why: no terminal, no helper process of campfire-claude for the

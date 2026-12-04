@@ -30,6 +30,13 @@ const builtInOutput = (uuid: string, parentUuid: string, name: string, args: str
 const localMeta = (uuid: string, parentUuid: string, content: string) => ({
   ...base(uuid, parentUuid), type: "user", isMeta: true, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content },
 });
+const shell = (uuid: string, parentUuid: string, command: string) => ({
+  ...base(uuid, parentUuid), type: "user", rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content: `<bash-input>${command}</bash-input>` },
+});
+const shellOutput = (uuid: string, parentUuid: string, stdout: string, stderr: string) => ({
+  ...base(uuid, parentUuid), type: "user", rowSource: "local", promptId: `prompt_${parentUuid}`, turnOrigin: "human", turnPromptId: `prompt_${parentUuid}`,
+  message: { role: "user", content: `<bash-stdout>${stdout}</bash-stdout><bash-stderr>${stderr}</bash-stderr>` },
+});
 const assistant = (uuid: string, parentUuid: string, content: unknown) => ({
   ...base(uuid, parentUuid), type: "assistant", requestId: `req_${uuid}`,
   message: { id: `msg_${uuid}`, type: "message", role: "assistant", model: "claude-opus-5-5", content },
@@ -69,6 +76,8 @@ const CONTEXT = [
   "| Free space | 345.6k | 86.4% |",
 ].join("\n");
 const RENAMED = "Session renamed to: parse-duration";
+const TESTED = "\x1b[32m✔\x1b[39m parseDuration(\"2h\")\n\x1b[32m✔\x1b[39m parseDuration(\"90m\")\n\n\x1b[1m2 passing\x1b[22m";
+const WARNED = "(node:4242) Warning: `--experimental-vm-modules` is experimental";
 
 export const SAVED_CONVERSATION = {
   terminal: "t7",
@@ -106,7 +115,9 @@ export const SAVED_CONVERSATION = {
     builtIn("k4", "k3", "rename", "parse-duration"),
     builtInOutput("k5", "k4", "rename", "parse-duration", RENAMED),
     localMeta("k6", "k5", "<system-reminder>Sample reminder.</system-reminder>"),
-    { type: "last-prompt", lastPrompt: THANKS, leafUuid: "k6", sessionId: SESSION_ID },
+    shell("b1", "k6", " npm test -- --grep parseDuration"),
+    shellOutput("b2", "b1", TESTED, WARNED),
+    { type: "last-prompt", lastPrompt: THANKS, leafUuid: "b2", sessionId: SESSION_ID },
   ],
   conversation: {
     rows: [
@@ -120,6 +131,8 @@ export const SAVED_CONVERSATION = {
       { id: "k3", kind: "output", text: CONTEXT },
       { id: "k4", kind: "user", text: "/rename parse-duration" },
       { id: "k5", kind: "output", text: RENAMED },
+      { id: "b1", kind: "user", text: "! npm test -- --grep parseDuration" },
+      { id: "b2", kind: "output", text: ["```", "✔ parseDuration(\"2h\")", "✔ parseDuration(\"90m\")", "", "2 passing", WARNED, "```"].join("\n") },
     ],
   },
 };
