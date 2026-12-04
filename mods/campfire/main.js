@@ -543,7 +543,6 @@ export const unzoomed = (px) => px / (Number(settings()?.zoom) || 1);
 export const COLUMN = 760;
 export const LIST_PADDING = 24;
 export const ROW_GAP = 12;
-export const MIN_INNER = 200;
 export const MEASURE_BATCH = 12;
 export const NEAR_END = 12;
 export const ESTIMATED_HEIGHT = 44;
@@ -572,9 +571,11 @@ export default class Campfire extends View {
     this.dropped = 0;
     this.heights = {};
     this.lastHeight = {};
+    this.reports = {};
+    this.reported = 0;
     this.listWidth = 0;
     this.shown = false;
-    this.measuredInner = 0;
+    this.measuredColumn = 0;
     this.follow = true;
     this.lastOffset = 0;
     this.scroll = VirtualListScrollHandle.new();
@@ -607,6 +608,9 @@ export default class Campfire extends View {
     this.reason = reason;
     this.rows = rows;
     this.dropped = dropped;
+    this.heights = {};
+    this.lastHeight = {};
+    this.reports = {};
     this.shown = false;
     this.follow = true;
     this.scroll.scroll_to_bottom();
@@ -627,34 +631,50 @@ export default class Campfire extends View {
     cx.notify();
   }
 
-  // A row is measured at the column's width, so its height in the script's
-  // pixels is its measured height scaled by that width over the measured one,
-  // whatever the zoom.
-  measured(row, inner, size, cx) {
+  // herdr reports window pixels: scaling by the given width over the reported
+  // one undoes the zoom. A first layout can differ from the settled one (large
+  // Markdown parses in the background), so a height counts once two reports agree.
+  measured(row, column, width, size, cx) {
     const key = measureKey(row);
-    const height = size.width > 0 ? (size.height * inner) / size.width : size.height;
-    if (Math.abs((this.heights[key] ?? -1) - height) <= 0.5) return;
-    this.heights[key] = height;
-    this.lastHeight[row.id] = height;
-    if (this.follow) this.scroll.scroll_to_bottom();
+    if (column !== this.measuredColumn) return;
+    const height = (size.width > 0 ? (size.height * width) / size.width : size.height) - ROW_GAP;
+    const last = this.reports[key];
+    this.reports[key] = { height, round: ++this.reported };
+    if (last && Math.abs(last.height - height) <= 0.5) {
+      this.heights[key] = height;
+      this.lastHeight[row.id] = height;
+      if (this.follow) this.scroll.scroll_to_bottom();
+    }
     cx.notify();
   }
 
-  inner() {
-    return Math.max(MIN_INNER, Math.min(COLUMN, (this.listWidth || COLUMN + 2 * LIST_PADDING) - 2 * LIST_PADDING));
+  width() {
+    return this.listWidth || COLUMN + 2 * LIST_PADDING;
   }
 
-  wrap(row, t) {
+  wrap(row, t, prefix = "row") {
     return h_flex().w_full().justify_center().px(LIST_PADDING).py(ROW_GAP / 2)
-      .child(div().w_full().max_w(COLUMN).child(drawRow(row, t, "row")));
+      .child(div().w_full().max_w(COLUMN).child(drawRow(row, t, prefix)));
+  }
+
+  // herdr's SizeObserver reports a size only when it differs from the last
+  // one under the element's id, so each report gives the observer a new id.
+  measure(row, t, column, width) {
+    const key = measureKey(row);
+    return div().id(`measure-${key}`).relative().w(width).flex_none()
+      .child(this.wrap(row, t, "measure"))
+      .child(div().id(`measure-${key}:${this.reports[key]?.round ?? 0}`).absolute().inset_0()
+        .on_size_change((size, cx) => this.measured(row, column, width, size, cx)));
   }
 
   list(t) {
     const rows = this.rows;
-    const inner = this.inner();
-    if (inner !== this.measuredInner) {
+    const width = this.width();
+    const column = Math.min(COLUMN, width - 2 * LIST_PADDING);
+    if (column !== this.measuredColumn) {
       this.heights = {};
-      this.measuredInner = inner;
+      this.reports = {};
+      this.measuredColumn = column;
     }
     const pending = rows.filter((row) => !(measureKey(row) in this.heights)).slice(-MEASURE_BATCH);
     const ready = this.shown || rows.slice(-NEAR_END).every((row) => measureKey(row) in this.heights);
@@ -666,12 +686,8 @@ export default class Campfire extends View {
         .track_scroll(this.scroll).size_full())
       .child(Scrollbar.vertical("campfire-rows").absolute().inset_0());
     if (pending.length) {
-      body = body.child(v_flex().id("campfire-measure").absolute().top(0).left(MEASURE_OFFSET).w(inner)
-        .children(pending.map((row) =>
-          div().id(`measure-${measureKey(row)}`).w(inner).flex_none()
-            .on_size_change((size, cx) => this.measured(row, inner, size, cx))
-            .child(drawRow(row, t, "measure"))
-        )));
+      body = body.child(v_flex().id("campfire-measure").absolute().top(0).left(MEASURE_OFFSET).w(width)
+        .children(pending.map((row) => this.measure(row, t, column, width))));
     }
     return body;
   }

@@ -100,18 +100,42 @@ const textOf = (el) => (typeof el === "string" ? el : el.kids.map(textOf).join("
 const listOf = (tree) => find(tree, (e) => e.kind === "vlist");
 const drawnRows = (list) => list.render({ start: 0, end: list.count });
 const measuring = (tree) => findAll(byId(tree, "campfire-measure"), (e) => e.with.on_size_change && e.with.id?.[0]?.startsWith("measure-"));
+const measureWidth = (tree) => byId(tree, "campfire-measure").with.w[0];
+const rowIdOf = (el) => el.with.id[0].slice("measure-".length).split(":")[0];
 // herdr calling an element's on_size_change with `size`, and a cx for that call.
 const resized = (el, size, cx) => cx.call((own) => el.with.on_size_change[0](size, own));
-// Each row being measured reports heightOf(its element) script pixels, at
-// `zoom`, in the window pixels herdr reports them in.
+// One frame of herdr's SizeObserver (herdr-shell materialize.rs, 0.1.20):
+// each element being measured reports its size when it differs from the
+// last one reported under its id, and an id not drawn in a frame loses that
+// state. A row whose heightOf(el) is a number has that height in script
+// pixels, its wrapper's row gap added, at `zoom`. Gives how many reported.
+const observed = new WeakMap();
+function frame(view, cx, heightOf, zoom = 1) {
+  const tree = view.render();
+  const width = measuring(tree).length ? measureWidth(tree) : 0;
+  const last = observed.get(view) ?? new Map();
+  const next = new Map();
+  let reported = 0;
+  for (const el of measuring(tree)) {
+    const id = el.with.id[0];
+    const height = heightOf(el);
+    if (typeof height !== "number") {
+      if (last.has(id)) next.set(id, last.get(id));
+      continue;
+    }
+    const size = { width: width * zoom, height: (height + chat.ROW_GAP) * zoom };
+    next.set(id, size);
+    if (last.get(id)?.width === size.width && last.get(id)?.height === size.height) continue;
+    resized(el, size, cx);
+    reported++;
+  }
+  observed.set(view, next);
+  return reported;
+}
 function measureAll(view, cx, heightOf, zoom = 1) {
   for (let i = 0; i < 100; i++) {
-    const pending = measuring(view.render());
-    if (!pending.length) return;
-    for (const el of pending) {
-      const width = el.with.w[0];
-      resized(el, { width: width * zoom, height: heightOf(el) * zoom }, cx);
-    }
+    if (!measuring(view.render()).length) return;
+    if (!frame(view, cx, heightOf, zoom)) assert.fail("rows still being measured, and none reports again");
   }
   assert.fail("rows still being measured");
 }
@@ -194,34 +218,34 @@ test("of a long conversation the rows near its end are measured first, and the l
   await host.answer(ok(JSON.stringify({ rows })));
   const first = measuring(view.render());
   assert.deepEqual(first.map((e) => e.with.id[0].split(":")[0]), rows.slice(-12).map((r) => `measure-${r.id}`));
-  const [oldest, ...newest] = first;
-  for (const el of newest) resized(el, { width: el.with.w[0], height: 30 }, cx);
+  const oldest = rowIdOf(first[0]);
+  const newest = (el) => (rowIdOf(el) === oldest ? null : 30);
+  frame(view, cx, newest);
+  frame(view, cx, newest);
   assert.ok(byId(view.render(), "campfire-list").with.invisible, "hidden while one of the newest rows is not measured");
-  resized(oldest, { width: oldest.with.w[0], height: 30 }, cx);
+  frame(view, cx, () => 30);
+  assert.equal(frame(view, cx, (el) => (rowIdOf(el) === oldest ? 30 : null)), 1);
   const next = view.render();
   assert.equal(byId(next, "campfire-list").with.invisible, undefined);
   assert.deepEqual(measuring(next).map((e) => e.with.id[0].split(":")[0]), rows.slice(-24, -12).map((r) => `measure-${r.id}`));
 });
 
+const HEIGHTS = { u1: 38, a2: 96, a4: 140, c1: 38, u2: 38, a5: 44, k1: 38, k3: 180, k4: 38, k5: 22 };
+const heightOf = (el) => HEIGHTS[rowIdOf(el)];
+const placedAsMeasured = () => SAVED_CONVERSATION.conversation.rows.map((r) => HEIGHTS[r.id] + 12);
+
 test("a row's measured height follows the zoom, so the list places its rows the same at every zoom: no overlap, no gap", async () => {
-  const heights = { u1: 38, a2: 96, a4: 140, c1: 38, u2: 38, a5: 44 };
   const placed = [];
   for (const zoom of [1, 1.5, 2]) {
     const { view, cx, host } = await loadedChat();
     host.zoom = zoom;
     resized(view.render(), { width: 500 * zoom, height: 800 * zoom }, cx);
-    const inner = measuring(view.render())[0].with.w[0];
-    assert.equal(inner, 500 - 48, `the column at zoom ${zoom}`);
-    measureAll(view, cx, (el) => heights[el.with.id[0].slice("measure-".length).split(":")[0]], zoom);
+    assert.equal(measureWidth(view.render()), 500, `measured at the list's width at zoom ${zoom}`);
+    measureAll(view, cx, heightOf, zoom);
     placed.push(listOf(view.render()).sizes);
   }
-  const expected = SAVED_CONVERSATION.conversation.rows.map((r) => heights[r.id] + 12);
-  for (const sizes of placed) assert.deepEqual(sizes, expected);
+  for (const sizes of placed) assert.deepEqual(sizes, placedAsMeasured());
 });
-
-const HEIGHTS = { u1: 38, a2: 96, a4: 140, c1: 38, u2: 38, a5: 44, k1: 38, k3: 180, k4: 38, k5: 22 };
-const heightOf = (el) => HEIGHTS[el.with.id[0].slice("measure-".length).split(":")[0]];
-const placedAsMeasured = () => SAVED_CONVERSATION.conversation.rows.map((r) => HEIGHTS[r.id] + 12);
 
 test("a zoom change on an open chat measures its rows anew, and places them as before", async () => {
   const { view, cx, host } = await loadedChat();
@@ -230,8 +254,9 @@ test("a zoom change on an open chat measures its rows anew, and places them as b
   assert.deepEqual(listOf(view.render()).sizes, placedAsMeasured());
   host.zoom = 2;
   resized(view.render(), { width: 500, height: 800 }, cx);
-  const again = measuring(view.render());
-  assert.deepEqual(again.map((e) => e.with.w[0]), Array(SAVED_CONVERSATION.conversation.rows.length).fill(250 - 48));
+  const again = view.render();
+  assert.equal(measuring(again).length, SAVED_CONVERSATION.conversation.rows.length);
+  assert.equal(measureWidth(again), 250);
   measureAll(view, cx, heightOf, 2);
   assert.deepEqual(listOf(view.render()).sizes, placedAsMeasured());
 });
@@ -245,6 +270,61 @@ test("a width change after the list first showed keeps it shown, its rows at the
   assert.equal(measuring(tree).length, SAVED_CONVERSATION.conversation.rows.length, "measured anew");
   assert.equal(byId(tree, "campfire-list").with.invisible, undefined);
   assert.deepEqual(listOf(tree).sizes, placedAsMeasured());
+});
+
+test("a row is measured in the shape it is drawn in: the drawn row's wrappers, at the list's width", async () => {
+  const { view, cx } = await loadedChat();
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  const tree = view.render();
+  const shape = (el) => (typeof el === "string" ? el : { kind: el.kind, calls: el.calls.filter(([p]) => p !== "id"), kids: el.kids.map(shape) });
+  const drawn = drawnRows(listOf(tree));
+  const { rows } = SAVED_CONVERSATION.conversation;
+  assert.equal(measuring(tree).length, rows.length);
+  rows.forEach((row, i) => {
+    const measured = byId(byId(tree, "campfire-measure"), `measure-${row.id}:${row.text.length}`);
+    assert.deepEqual(measured.with.w, [500], row.id);
+    assert.deepEqual(shape(measured.kids[0]), shape(drawn[i]), row.id);
+  });
+});
+
+test("a row whose first layout differs from its settled one stays measured until two reports agree, and is placed at its settled height", async () => {
+  const { view, cx } = await loadedChat();
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  const seen = new Set();
+  const firstTaller = (el) => (seen.has(rowIdOf(el)) ? heightOf(el) : (seen.add(rowIdOf(el)), heightOf(el) + 50));
+  frame(view, cx, firstTaller);
+  const { rows } = SAVED_CONVERSATION.conversation;
+  assert.deepEqual(measuring(view.render()).map(rowIdOf), rows.map((r) => r.id), "still measured after a first report");
+  measureAll(view, cx, firstTaller);
+  assert.deepEqual(listOf(view.render()).sizes, placedAsMeasured());
+});
+
+test("a report from a row measured at the list's former width does not count toward its height at the new one", async () => {
+  const { view, cx } = await loadedChat();
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  const [former] = measuring(view.render());
+  resized(view.render(), { width: 700, height: 800 }, cx);
+  const [current] = measuring(view.render());
+  resized(former, { width: 500, height: 50 }, cx);
+  resized(current, { width: 700, height: 50 }, cx);
+  assert.equal(measuring(view.render())[0].with.id[0].split(":")[0], current.with.id[0].split(":")[0], "still measured");
+  assert.equal(listOf(view.render()).sizes[0], chat.ESTIMATED_HEIGHT + chat.ROW_GAP);
+});
+
+test("a new conversation in the terminal, its rows' ids and texts as before, is measured afresh", async () => {
+  const { view, cx, host } = await loadedChat();
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, heightOf);
+  host.terminalList[0].labels[LABEL] = OTHER;
+  await cx.tick();
+  await host.answer(ok(JSON.stringify(SAVED_CONVERSATION.conversation)));
+  const tree = view.render();
+  const { rows } = SAVED_CONVERSATION.conversation;
+  assert.deepEqual(measuring(tree).map(rowIdOf), rows.map((r) => r.id));
+  assert.deepEqual(listOf(tree).sizes, rows.map(() => chat.ESTIMATED_HEIGHT + chat.ROW_GAP), "no height kept from before");
+  assert.ok(byId(tree, "campfire-list").with.invisible);
+  measureAll(view, cx, (el) => heightOf(el) + 4);
+  assert.deepEqual(listOf(view.render()).sizes, placedAsMeasured().map((h) => h + 4));
 });
 
 test("a later conversation, from a new helper process of the terminal, stays hidden until its newest rows are measured", async () => {
