@@ -1,7 +1,7 @@
 // The detail panel's sections of an item's related items (related.js): its
 // description ("BESCHREIBUNG", drawn formatted by herdr's TextView, as
 // Markdown or HTML as its source writes it, without anything it could load:
-// description.js; "keine Beschreibung" where it has none), its parent
+// lib/description.js; "keine Beschreibung" where it has none), its parent
 // ("ÜBERGEORDNET", where it has one or the source could not send it), its
 // sub-issues (an Azure work item's children), then, where it has any or the
 // source could not send them, the pull requests linked to it; one line each
@@ -38,7 +38,8 @@ import { itemLabel } from "../shared.js";
 import { prsHead, relatedLines, subIssuesHead } from "../related.js";
 import { stateDone } from "../kinds/states.js";
 import { LINE_PX, motionOf, offsetOf, revealSpan, scrollBy, spanShows, spanStarts, thumbOf } from "../scroll.js";
-import { FRAME, LOADING, checksSection, chip, detailNote, sectionTitle, selectedLook, stateChip, thumbLook, unzoomed, wheelMove } from "./helpers.js";
+import { FRAME, LOADING, checksSection, chip, detailNote, sectionTitle, selectedLook, stateChip, thumbLook, wheelMove } from "./helpers.js";
+import { unzoomed } from "../../../lib/zoom.js";
 import { NOTE_TONES, toneColor } from "./tones.js";
 
 export const FOLDED_H = 12 * LINE_PX;

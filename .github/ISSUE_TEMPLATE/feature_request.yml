@@ -20,9 +20,11 @@ body:
   - type: dropdown
     id: mod
     attributes:
-      label: Mod
+      label: Mod or Claude Code mod
       options:
         - lasso
+        - campfire
+        - campfire-claude
     validations:
       required: true
 

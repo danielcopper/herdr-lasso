@@ -2,7 +2,7 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { knownAgents, layout, notify, panes, settings, spaces } from "herdr";
+import { knownAgents, layout, notify, panes, spaces } from "herdr";
 import { COPPER_HUES, MOD, andJoined, cardType, firstLine } from "../shared.js";
 import { AGENT_STATUS, placed } from "../sessions.js";
 import { layers } from "./layer.js";
@@ -10,6 +10,7 @@ import { NOTE_TONES, chipBg, headBg, hueTone, namedTone, selectedBg, tint, toneC
 import { stateColor } from "../kinds/states.js";
 import { repoHidePath } from "../config.js";
 import { toggledRepos } from "../kinds/list.js";
+import { unzoomed } from "../../../lib/zoom.js";
 
 // What lasts across reloads beside the settings file (settings.js): the
 // shown context ("context"), each context's tab ("tab:<context>"), each
@@ -199,11 +200,6 @@ export function menuPanel(t, { id, rowId, width, title, rows, at, pick, head = [
     .when(below > 0, (el) => el.child(div().id(`${id}-below`).px(8).text_size(11).text_color(t.dim).child(`↓ ${below} weitere`)))
     .children(foot);
 }
-
-// A length herdr measured, or a wheel's move, in the script's pixels: herdr
-// reports them in the window's pixels and scales a script's lengths by its
-// zoom (gpui-kit's crates/shell/src/value.rs, scaled_px).
-export const unzoomed = (px) => px / (Number(settings()?.zoom) || 1);
 
 export const wheelMove = (e) => -unzoomed(e.delta?.y ?? 0);
 

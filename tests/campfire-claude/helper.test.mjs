@@ -1,0 +1,185 @@
+// The helper process of campfire-claude, started for real as the Claude Code
+// mod starts it, with a stand-in for herdr-core's `hc` first on its PATH that
+// keeps the terminal's labels in a file and logs each call. Its session file
+// is a recorded sequence's (GLOSSARY.md).
+
+import { after, test as nodeTest } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/saved-conversation.ts";
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const HELPER = join(repo, "plugins/campfire-claude/helper/campfire-helper.mjs");
+const work = mkdtempSync(join(tmpdir(), "campfire-helper-"));
+after(() => rmSync(work, { recursive: true, force: true }));
+
+const HC = [
+  "#!/bin/sh",
+  'here="$(dirname "$0")"',
+  'echo "$*" >>"$here/calls"',
+  'case "$1" in',
+  `  label) printf '%s' "\${3#${SAVED_CONVERSATION.label}=}" >"$here/label" ;;`,
+  `  get) printf '{"address":"%s","labels":{"${SAVED_CONVERSATION.label}":"%s"}}' "$2" "$(cat "$here/label" 2>/dev/null)" ;;`,
+  "esac",
+  "",
+].join("\n");
+
+const test = (name, fn) => nodeTest(name, { timeout: 15000 }, fn);
+
+let runs = 0;
+// A helper for `terminal` over a session file holding `lines` (none: no
+// file yet), its session's process `parent`.
+function startHelper({ lines = SAVED_CONVERSATION.session, terminal = SAVED_CONVERSATION.terminal, parent = null, args = null } = {}) {
+  const dir = join(work, String(++runs));
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "hc"), HC);
+  chmodSync(join(bin, "hc"), 0o755);
+  const transcript = join(dir, "session.jsonl");
+  if (lines) writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  delete env.NODE_TEST_CONTEXT;
+  if (parent) env.CLAUDE_PID = String(parent);
+  else delete env.CLAUDE_PID;
+  // From Node 25 on, the runner's permission model, which it hands a node it starts by NODE_OPTIONS, bars listening; Claude Code starts the helper without it.
+  const child = spawn("env", ["-u", "NODE_OPTIONS", process.execPath, HELPER, ...(args ?? ["--terminal", terminal, "--transcript", transcript])], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let stderr = "";
+  child.stderr.on("data", (d) => (stderr += d));
+  const exited = new Promise((done) => child.on("close", (code, signal) => done({ code, signal, stderr })));
+  after(() => child.kill("SIGKILL"));
+  const calls = () => (existsSync(join(bin, "calls")) ? readFileSync(join(bin, "calls"), "utf8").split("\n").filter(Boolean) : []);
+  const label = () => (existsSync(join(bin, "label")) ? readFileSync(join(bin, "label"), "utf8") : null);
+  return { child, exited, calls, label, stderr: () => stderr, setLabel: (value) => writeFileSync(join(bin, "label"), value) };
+}
+async function until(what, check, ms = 10000, said = () => "") {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) {
+    const value = check();
+    if (value) return value;
+  }
+  assert.fail(`timed out waiting for ${what}${said()}`);
+}
+// Through a node of its own, as the chat asks with fetch: from Node 25 on, the runner's permission model bars a test's own connections.
+const FETCH = `const [url, header, token] = process.argv.slice(1);
+fetch(url, { headers: header ? { [header]: token } : {}, signal: AbortSignal.timeout(5000) }).then(
+  async (r) => process.stdout.write(JSON.stringify({ status: r.status, body: await r.json() })),
+  (e) => process.stdout.write(JSON.stringify({ failed: e.cause?.code ?? e.message })),
+);`;
+const tokenOf = (address) => address.split("#")[1];
+function get(address, { path = SAVED_CONVERSATION.path, token = tokenOf(address) } = {}) {
+  const url = `${address.split("#")[0]}${path}`;
+  const r = spawnSync("env", ["-u", "NODE_OPTIONS", process.execPath, "-e", FETCH, url, ...(token === null ? [] : [SAVED_CONVERSATION.tokenHeader, token])], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+const addressOf = async (helper) => {
+  const address = await until("the helper's label", helper.label, 10000, () => `; the helper said: ${helper.stderr()}`);
+  assert.match(address, SAVED_CONVERSATION.addressShape);
+  return address;
+};
+
+test("the helper process labels its terminal with its address and serves the recorded sequence's conversation there, read from the session file", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  assert.deepEqual(helper.calls(), [`label ${SAVED_CONVERSATION.terminal} ${SAVED_CONVERSATION.label}=${address}`]);
+  assert.deepEqual(get(address), { status: 200, body: SAVED_CONVERSATION.conversation });
+});
+
+test("a slash command the person ran is served as its bubble, /<command> <arguments>, without arguments as /<command> alone", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const ran = (uuid, content) => ({ ...first, uuid, message: { role: "user", content } });
+  const helper = startHelper({
+    lines: [
+      ran("k1", "<command-message>status</command-message>\n<command-name>/status</command-name>"),
+      ran("k2", "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>  </command-args>"),
+      ran("k3", "<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>src/time.js\nsrc/cart.js</command-args>"),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows.map((r) => r.text), ["/status", "/review", "/review src/time.js\nsrc/cart.js"]);
+});
+
+test("the helper process answers nothing on its port without its token in the request's header", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  const token = tokenOf(address);
+  const asked = [
+    { token: null }, { token: "0".repeat(32) }, { token: token.slice(1) }, { token: `${token}0` },
+    { path: `/${token}${SAVED_CONVERSATION.path}`, token: null }, { path: `${SAVED_CONVERSATION.path}?token=${token}`, token: null },
+    { path: `${SAVED_CONVERSATION.path}/other` }, { path: "/" },
+  ];
+  for (const ask of asked) assert.deepEqual(get(address, ask), { status: 404, body: { error: "not found" } }, JSON.stringify(ask));
+});
+
+test("the helper process serves no row without an id", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { uuid: _, ...nameless } = first;
+  const helper = startHelper({ lines: [...SAVED_CONVERSATION.session, { ...nameless, message: { role: "user", content: "Ohne Kennung." } }] });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address), { status: 200, body: SAVED_CONVERSATION.conversation });
+});
+
+test("before its session has written a session file, the helper process serves a conversation of no rows", async () => {
+  const helper = startHelper({ lines: null });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address), { status: 200, body: { rows: [] } });
+});
+
+test("the helper process ends with its session's process and takes its label off the terminal", async () => {
+  const session = spawn("sleep", ["60"]);
+  after(() => session.kill("SIGKILL"));
+  const helper = startHelper({ parent: session.pid });
+  const address = await addressOf(helper);
+  session.kill("SIGKILL");
+  const { code } = await helper.exited;
+  assert.equal(code, 0);
+  assert.deepEqual(helper.calls().slice(1), [`get ${SAVED_CONVERSATION.terminal} --json`, `label ${SAVED_CONVERSATION.terminal} ${SAVED_CONVERSATION.label}=`]);
+  assert.equal(helper.label(), "");
+  assert.deepEqual(get(address), { failed: "ECONNREFUSED" }, "nothing listens there any more");
+});
+
+test("stopped by the Claude Code mod, the helper process takes its label off the terminal, but not one another helper of the terminal has set since", async () => {
+  const own = startHelper();
+  await addressOf(own);
+  own.child.kill("SIGTERM");
+  assert.equal((await own.exited).code, 0);
+  assert.equal(own.label(), "");
+  const replaced = startHelper();
+  await addressOf(replaced);
+  replaced.setLabel("http://127.0.0.1:1/other");
+  replaced.child.kill("SIGTERM");
+  assert.equal((await replaced.exited).code, 0);
+  assert.equal(replaced.label(), "http://127.0.0.1:1/other");
+  assert.deepEqual(replaced.calls().slice(1), [`get ${SAVED_CONVERSATION.terminal} --json`]);
+});
+
+test("without a terminal the helper process starts nothing and says what it needs", async () => {
+  const helper = startHelper({ args: ["--transcript", join(work, "none.jsonl")] });
+  const { code, stderr } = await helper.exited;
+  assert.equal(code, 1);
+  assert.equal(stderr, "campfire-helper: --terminal and --transcript are required\n");
+  assert.deepEqual(helper.calls(), []);
+});
+
+test("the helper process refuses an option it does not know, and starts nothing", async () => {
+  const helper = startHelper({ args: ["--terminal", SAVED_CONVERSATION.terminal, "--transcript", join(work, "none.jsonl"), "--port", "80"] });
+  const { code, stderr } = await helper.exited;
+  assert.equal(code, 1);
+  assert.match(stderr, /^campfire-helper: Unknown option '--port'/);
+  assert.deepEqual(helper.calls(), []);
+});
+
+test("where it cannot read the session file, the helper process answers its error, and writes it to stderr", async () => {
+  const transcript = mkdtempSync(join(work, "folder-"));
+  const helper = startHelper({ args: ["--terminal", SAVED_CONVERSATION.terminal, "--transcript", transcript] });
+  const address = await addressOf(helper);
+  const { status, body } = get(address);
+  assert.equal(status, 500);
+  assert.match(body.error, /^EISDIR: /);
+  await until("the error on stderr", () => helper.stderr().includes(`campfire-helper: ${body.error}\n`));
+});

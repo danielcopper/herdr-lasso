@@ -5,10 +5,27 @@
   "bump-patch-for-minor-pre-major": false,
   "include-component-in-tag": true,
   "packages": {
+    "mods/campfire": {
+      "component": "campfire",
+      "initial-version": "0.1.0",
+      "changelog-path": "CHANGELOG.md"
+    },
     "mods/lasso": {
       "component": "lasso",
       "initial-version": "0.1.0",
       "changelog-path": "CHANGELOG.md"
+    },
+    "plugins/campfire-claude": {
+      "component": "campfire-claude",
+      "initial-version": "0.1.0",
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": ".claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        }
+      ]
     }
   }
 }

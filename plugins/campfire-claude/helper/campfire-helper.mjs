@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+// Usage: campfire-helper.mjs --terminal <t7> --transcript <session.jsonl>
+//   CLAUDE_PID, when set, is the session's process: the helper ends with it.
+//
+// Listens on 127.0.0.1 and names itself in the terminal's label as
+// http://127.0.0.1:<port>#<token>. GET /conversation with the token in the
+// x-campfire-token header answers { rows: [{ id, kind, text }] }, kind "user"
+// for a message the person typed or a command they ran and "answer" for an
+// answer's text, in the order the transcript holds them; where it cannot read
+// the transcript, 500 { error }, the error also on stderr.
+
+import { Buffer } from "node:buffer";
+import { spawnSync } from "node:child_process";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import process from "node:process";
+import { parseArgs } from "node:util";
+
+const LABEL = "campfire";
+const TOKEN_HEADER = "x-campfire-token";
+const PARENT_POLL_MS = 2000;
+
+function options(argv) {
+  let values;
+  try {
+    ({ values } = parseArgs({ args: argv, options: { terminal: { type: "string" }, transcript: { type: "string" } }, strict: true }));
+  } catch (e) {
+    throw new Error(`campfire-helper: ${e.message}`);
+  }
+  if (!values.terminal || !values.transcript) throw new Error("campfire-helper: --terminal and --transcript are required");
+  return values;
+}
+
+const COMMAND_NAME = /<command-name>([\s\S]*?)<\/command-name>/;
+const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
+
+function commandOf(text) {
+  const name = COMMAND_NAME.exec(text)?.[1].trim().replace(/^\//, "");
+  if (!name) return text;
+  const args = COMMAND_ARGS.exec(text)?.[1].trim();
+  return args ? `/${name} ${args}` : `/${name}`;
+}
+
+const textOf = (content) =>
+  typeof content === "string"
+    ? content
+    : (Array.isArray(content) ? content : []).filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
+
+function rowOf(line) {
+  if (line.isSidechain || typeof line.uuid !== "string" || !line.uuid) return null;
+  if (line.type === "user" && line.origin?.kind === "human") {
+    const text = commandOf(textOf(line.message?.content));
+    return text.trim() ? { id: line.uuid, kind: "user", text } : null;
+  }
+  if (line.type === "assistant") {
+    const text = textOf(line.message?.content);
+    return text.trim() ? { id: line.uuid, kind: "answer", text } : null;
+  }
+  return null;
+}
+
+function conversationOf(jsonl) {
+  const rows = [];
+  for (const raw of jsonl.split("\n")) {
+    if (!raw.trim()) continue;
+    let line;
+    try {
+      line = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    const row = rowOf(line);
+    if (row) rows.push(row);
+  }
+  return { rows };
+}
+
+async function readConversation(path) {
+  try {
+    return conversationOf(await readFile(path, "utf8"));
+  } catch (e) {
+    if (e.code === "ENOENT") return { rows: [] };
+    throw e;
+  }
+}
+
+function hc(args) {
+  const r = spawnSync("hc", args, { encoding: "utf8", timeout: 10000 });
+  if (r.error) throw new Error(`hc ${args[0]}: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`hc ${args[0]}: ${(r.stderr || r.stdout).trim() || `exit ${r.status}`}`);
+  return r.stdout;
+}
+
+function label(terminal, address) {
+  hc(["label", terminal, `${LABEL}=${address}`]);
+}
+
+// Another helper of the same terminal may have taken the label since.
+function unlabel(terminal, address) {
+  try {
+    const now = JSON.parse(hc(["get", terminal, "--json"]))?.labels?.[LABEL];
+    if (now === address) hc(["label", terminal, `${LABEL}=`]);
+  } catch {
+    // The terminal or herdr-core may be gone; the helper ends either way.
+  }
+}
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+};
+
+function holds(given, token) {
+  if (typeof given !== "string") return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function serve(transcript, token) {
+  return createServer((req, res) => {
+    const answer = (status, body) => {
+      res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== "GET" || req.url !== "/conversation" || !holds(req.headers[TOKEN_HEADER], token)) return answer(404, { error: "not found" });
+    readConversation(transcript).then(
+      (conversation) => answer(200, conversation),
+      (e) => {
+        process.stderr.write(`campfire-helper: ${e.message}\n`);
+        answer(500, { error: e.message });
+      },
+    );
+  });
+}
+
+async function main() {
+  const { terminal, transcript } = options(process.argv.slice(2));
+  const token = randomBytes(16).toString("hex");
+  const server = serve(transcript, token);
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = `http://127.0.0.1:${server.address().port}#${token}`;
+  let ending = false;
+  const end = () => {
+    if (ending) return;
+    ending = true;
+    unlabel(terminal, address);
+    server.close();
+    process.exit(0);
+  };
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, end);
+  label(terminal, address);
+  const parent = Number(process.env.CLAUDE_PID);
+  if (parent > 0) setInterval(() => alive(parent) || end(), PARENT_POLL_MS);
+}
+
+main().catch((e) => {
+  process.stderr.write(`${e.message}\n`);
+  process.exit(1);
+});

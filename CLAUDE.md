@@ -13,6 +13,13 @@ panes and Claude Code's sessions) and a start dialog that opens a new one. It sh
 board layer. Its settings are one machine-local file, `~/.config/herdr-app/lasso/settings.json`, never in this
 repository. The board's UI text is German; English comes later.
 
+**campfire** (`mods/campfire/`): a Claude Code session's conversation as a chat in a pane beside its herdr terminal,
+your messages as bubbles and the answers as Markdown. It reads no session files: the Claude Code mod **campfire-claude**
+(`plugins/campfire-claude/`, installed as a plugin from the repository, which is a Claude Code plugin marketplace)
+starts a helper process (Node) with each interactive session in a herdr terminal, which serves the conversation on
+127.0.0.1 and names its address and token in the terminal's label `campfire`; the chat asks it with herdr's `fetch`. The
+helper's and the chat's tests run on the same recorded sequence, in the Claude Code mod's folder (GLOSSARY.md).
+
 ## Where decisions live
 
 Work starts from an issue: open questions under `## To decide` (one checkbox each, checked off with a pointer like
@@ -34,31 +41,37 @@ opened by `> [!NOTE]` / `> Added by the maintainer.`
 - **Setup** `mise run setup` (the tools `mise.toml` pins, and `core.hooksPath .githooks`) · **Build** `mise run build`
   (`node build.mjs`: every mod) · **Tests** `mise run test` (`scripts/test.sh`: node's test runner under its permission
   model, the repository's tests, then each mod's against its `mods/<name>/main.js` and again against its
-  `src/<name>/main.js`) · **Coverage** `mise run coverage` (`scripts/coverage.sh`: `coverage/lcov.info` for SonarQube
-  Cloud) · **Lint** `mise run lint` (the Markdown format, deno's `fmt --check`) · **Private names**
-  `mise run check-private`.
+  `src/<name>/main.js`, then each Claude Code mod with `claude plugin validate` and `claude plugin test`, and its
+  helper's tests) · **Coverage** `mise run coverage` (`scripts/coverage.sh`: `coverage/lcov.info` for SonarQube Cloud) ·
+  **Lint** `mise run lint` (the Markdown format, deno's `fmt --check`) · **Private names** `mise run check-private`.
 - **Layout**: README, "Develop". lasso's: `src/lasso/` (`main.js` the entry and the Board class; `config.js` and
   `settings.js` the settings file; `contexts.js` the top bar; `kinds/` what each view kind holds; `sources/` GitHub and
   Azure; `actions/` the writes and the start; `ui/` drawing: `shapes/` per view kind, `modals/` the dialogs, `settings/`
   the settings page); `mods/lasso/` its mod folder; `tests/lasso/lasso.test.mjs` with its sample answers in
-  `tests/lasso/fixtures/`.
-- **Colors**: README, "Develop". Theme code and theme fixtures move to `lib/` when a second mod needs them.
+  `tests/lasso/fixtures/`. campfire's: `src/campfire/`, `tests/campfire/`; campfire-claude's: `plugins/campfire-claude/`
+  (`hooks/register.ts`, `helper/campfire-helper.mjs`, its own `tests/*.test.ts` and `tests/sequences/`),
+  `tests/campfire-claude/` for the helper.
+- **Colors**: README, "Develop". The theme files are in `lib/themes/`; theme code moves to `lib/` when a second mod
+  needs it.
 - **The build** concatenates a mod's modules, and the `lib/` modules it imports, without a bundler, under the rules the
   header of `build.mjs` names. `mods/<name>/main.js` is its output: never edit it by hand, rebuild and commit it with
   the change in `src/` or `lib/`. CI fails where it differs from a fresh build.
 - **herdr's globals only**: a mod gets no `setTimeout`, `structuredClone`, `TextEncoder`, `Intl` or `AbortController`;
-  the tests delete every global herdr does not give and stub `gpui-kit`, `gpui-base` and `herdr` with a fake host.
+  the tests delete every global herdr does not give and stub `gpui-kit`, `gpui-base` and `herdr` with a fake host
+  (`tests/herdr-host.mjs`, which every mod's tests share, with its elements and a cx that keeps herdr's rule for a stale
+  one).
 - **Sample names only**: tests, fixtures and docs use `sample-user`, `sample-org`, `Example Project` and the like, never
   a real owner, organisation, project, team or repo; the exceptions are the owner's public repos `tender` and `atlas`,
   and public URLs (`rommapp/romm`, `libretro/ps2`) in the tests that parse remotes. `mise run check-private` checks the
   repository against your own settings file, and the e-mail addresses of the commits no remote has and of the local tags
   (what it takes and where it looks: README, "Develop"); the pre-push hook runs it before every push.
 - **UI text** stays German until the English UI lands; code, comments, docs and commits are English.
-- **Release** is release-please (`simple`), one package per mod: a mod's `version.txt` and `CHANGELOG.md` are its
-  output, never edited by hand; its tag and archive: README, "Develop".
-- **The pre-commit hook** formats the staged Markdown files deno.json covers (deno fmt; not a mod's `CHANGELOG.md`), and
-  stops the commit when the formatter fails; a file it would change that also has unstaged changes is committed as
-  staged and named.
+- **Release** is release-please (`simple`), one package per mod and per Claude Code mod: its `version.txt` and
+  `CHANGELOG.md` (and a Claude Code mod's version in `.claude-plugin/plugin.json`) are its output, never edited by hand;
+  its tag and archive: README, "Develop".
+- **The pre-commit hook** formats the staged Markdown files deno.json covers (deno fmt; not a mod's or a Claude Code
+  mod's `CHANGELOG.md`), and stops the commit when the formatter fails; a file it would change that also has unstaged
+  changes is committed as staged and named.
 
 ## Pipeline
 

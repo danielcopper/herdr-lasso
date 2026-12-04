@@ -1,8 +1,9 @@
 # herdr-mods
 
 The owner's mods for the herdr desktop app. The first is lasso, a board of one's own work from GitHub and Azure DevOps,
-with each item's agent sessions. This glossary fixes what the project's terms mean; the UI's German word stands beside a
-term where the board shows one. The decisions behind them are in the issues.
+with each item's agent sessions; the second is campfire, a Claude Code session's conversation as a chat. This glossary
+fixes what the project's terms mean; the UI's German word stands beside a term where the board shows one. The decisions
+behind them are in the issues.
 
 ## Language
 
@@ -20,8 +21,40 @@ A mod's `mods/<name>/`: exactly the folder herdr loads (the built `main.js`, `mo
 _Avoid_: load folder, dist, output folder
 
 **Library** (`lib/`):\
-The modules more than one mod imports. The build puts those a mod imports into that mod's built `main.js`.\
+The modules more than one mod imports. The build puts those a mod imports into that mod's built `main.js`. Its `themes/`
+holds the theme files every mod's tests draw with.\
 _Avoid_: shared, common, utils
+
+**Claude Code mod**:\
+A plugin of this repository for Claude Code that goes with a mod, as campfire-claude goes with campfire: its **plugin
+folder** `plugins/<name>/` (manifest, hooks module, helper and its own tests), listed in the repository's marketplace,
+`.claude-plugin/marketplace.json`, with its own version and releases. Claude Code installs it as a plugin; "mod" alone
+is always a herdr mod.\
+_Avoid_: extension, Claude plugin
+
+### The chat (campfire)
+
+**Chat** ("Chat"):\
+The campfire mod as one copy on the screen: one session's conversation, in a pane, the **chat pane**, beside its
+terminal.\
+_Avoid_: transcript view, log
+
+**Conversation** ("Gespräch"):\
+What the chat shows of a session: its **rows**, each a message typed at the prompt or a slash command run there, drawn
+as a **bubble**, or an answer's text, drawn as Markdown. Tool steps, thinking and the session's own notes are not part
+of it.\
+_Avoid_: transcript (that is Claude Code's file), history
+
+**Helper process**:\
+The process campfire-claude starts with an interactive Claude Code session in a herdr terminal and ends with it; it
+serves the session's conversation on `127.0.0.1` and names its address and token in the terminal's label `campfire`.\
+_Avoid_: server, daemon, sidecar
+
+**Recorded sequence**:\
+A session's transcript lines and the conversation the helper process serves for them, in
+`plugins/<name>/tests/sequences/`: the helper's and the chat's tests run on the same ones, and the Claude Code mod's
+tests take their terminal from them.\
+_Avoid_: fixture, sample
 
 ### Where the board shows
 

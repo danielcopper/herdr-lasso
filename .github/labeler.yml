@@ -6,12 +6,15 @@ area:mod:
           - 'src/**'
           - 'mods/**'
           - 'lib/**'
+          - 'plugins/**'
+          - '.claude-plugin/**'
           - 'build.mjs'
 
 area:tests:
   - changed-files:
       - any-glob-to-any-file:
           - 'tests/**'
+          - 'plugins/*/tests/**'
 
 area:ci:
   - changed-files:

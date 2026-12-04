@@ -11,11 +11,18 @@
 
 Mods for the [herdr](https://herdr.dev) desktop app, each in its own folder with its own version and releases:
 
-| Mod   | What it is                                                                   | Folder        |
-| ----- | ---------------------------------------------------------------------------- | ------------- |
-| lasso | your GitHub and Azure DevOps work as a board, with the sessions on each item | `mods/lasso/` |
+| Mod      | What it is                                                                   | Folder           |
+| -------- | ---------------------------------------------------------------------------- | ---------------- |
+| lasso    | your GitHub and Azure DevOps work as a board, with the sessions on each item | `mods/lasso/`    |
+| campfire | a Claude Code session's conversation as a chat in a pane beside its terminal | `mods/campfire/` |
 
-Everything below but "Develop" and "License" is about lasso.
+The repository is also a Claude Code plugin marketplace, with the Claude Code mods that go with the mods:
+
+| Claude Code mod | What it is                                                                           | Folder                     |
+| --------------- | ------------------------------------------------------------------------------------ | -------------------------- |
+| campfire-claude | serves the conversation of a Claude Code session in a herdr terminal to the campfire | `plugins/campfire-claude/` |
+
+Everything below but "campfire", "Develop" and "License" is about lasso.
 
 lasso is a mod for the [herdr](https://herdr.dev) desktop app: a board of your own work, read from GitHub and Azure
 DevOps with `gh` and `az`, and the agent sessions that work on each item.
@@ -605,10 +612,10 @@ card shows; the first 50, with "erste 50 von N" where it has more) and the pull 
 keyword or by hand in its Development sidebar, open, merged or closed ("VERKNÜPFTE PRS", where it has any), each with
 its key, title and state, a closed or merged one dimmed, a draft marked, and how many GitHub sent without access. The
 details of an Azure work item, on the Sprint and on the Backlog, show the same: its description formatted from its HTML,
-keeping only plain formatting tags (`src/lasso/description.js` lists them and says why; any other tag goes and its text
-stays, a `<pre>` shows as code that wraps), its parent ("ÜBERGEORDNET") and its children ("UNTERAUFGABEN", each with its
-state, a done one dimmed, and how many the query did not find; one query reads both) and the pull requests linked to it,
-each by its id only ("!57 Pull Request"): reading a pull request's title and state would cost an az call each. A
+keeping only plain formatting tags (`lib/description.js` lists them and says why; any other tag goes and its text stays,
+a `<pre>` shows as code that wraps), its parent ("ÜBERGEORDNET") and its children ("UNTERAUFGABEN", each with its state,
+a done one dimmed, and how many the query did not find; one query reads both) and the pull requests linked to it, each
+by its id only ("!57 Pull Request"): reading a pull request's title and state would cost an az call each. A
 description's images are never loaded: herdr's TextView would fetch them from wherever the text points. A Markdown image
 `![alt](url)`, and an `<img>` tag in Markdown or HTML, show as a link "Bild: alt" to an http or https URL (the text
 alone for any other). An image by reference shows as a link "Bild: alt" where it names its reference and that is defined
@@ -757,6 +764,31 @@ header's "Calls:" says what that costs). `repoFolders` under `sources.azure` or 
 or a view's `start`, are an older form: the board names where they stand now, and leaves out the team, the tab whose
 start holds it, or the file's whole `start`; the rest of `sources.azure` is read.
 
+## campfire
+
+campfire shows the conversation of a Claude Code session in a herdr terminal as a chat in a pane beside the terminal:
+your messages as bubbles, the answers' text as Markdown. It shows the conversation saved when the chat opens or its
+session starts anew; live updates, tool steps, images and a text field come later. It reads no session files itself: the
+Claude Code mod campfire-claude starts a helper process with each interactive Claude Code session in a herdr terminal,
+which serves the session's conversation on `127.0.0.1` and writes its address and a token into the terminal's label
+`campfire`; the chat asks that address with herdr's `fetch`, the token in a request header.
+
+1. Install campfire-claude in Claude Code, as a plugin (it needs `node` on Claude Code's PATH):
+
+   ```text
+   /plugin install campfire-claude --marketplace danielcopper/herdr-mods
+   ```
+
+2. Copy the `campfire/` folder of a release's archive, or a checkout's `mods/campfire/`, to
+   `~/.config/herdr-app/mods/campfire/`.
+3. Start `claude` in a herdr terminal, then, with that terminal focused, open the chat beside it:
+   `herdr-app do pane.split --direction right --mod campfire`. The chat keeps that terminal while it stays open; a
+   `terminal` in its props (`{ "terminal": "t7" }`) names another.
+
+What it reaches: the chat asks `127.0.0.1` with `fetch` and runs no programs; campfire-claude runs the helper with
+`node`, which reads the session's transcript and runs herdr's `hc label` and `hc get`; [SECURITY.md](SECURITY.md) says
+more.
+
 ## Develop
 
 Clone to `~/Repos/herdr-mods` (or anywhere) and link herdr's mod folder to the checkout's:
@@ -773,7 +805,11 @@ cd ~/Repos/herdr-mods && mise run setup
   a package in `release-please-config.json`; the build, the tests, the checks, the hooks and the release take it up from
   there. By hand it needs a row in the table of mods at the top, an option in the Mod field of the issue templates in
   `.github/ISSUE_TEMPLATE/`, a section of its own under "Scope" in `SECURITY.md` and a paragraph in "What This Is" in
-  `CLAUDE.md`.
+  `CLAUDE.md`. A Claude Code mod `<name>` is its plugin folder `plugins/<name>/` (its manifest, hooks module, helper and
+  its own `*.test.ts`, with the recorded sequences in `tests/sequences/`, inside the folder, as Claude Code's test kit
+  imports nothing from outside it), an entry in `.claude-plugin/marketplace.json`, a package in
+  `release-please-config.json` (which writes its version into `.claude-plugin/plugin.json`) and, for its helper, tests
+  in `tests/<name>/`.
 - **Preview**: a mod's `preview.png` is rendered from `previews/<name>/index.html`, a replica of the mod drawn in HTML
   with its own sizes and theme colors and example names, by `scripts/render-preview.sh <name>` (headless Firefox: a
   `firefox` on the PATH, else the flatpak `org.mozilla.firefox`). Its fonts are herdr's, beside it with their licences.
@@ -782,7 +818,7 @@ cd ~/Repos/herdr-mods && mise run setup
   (copper-dark, copper-light) and one theme without copper's colors, as lasso's do: its test "UI: each draw takes its
   colors from the theme it draws in, after a switch of the theme too: label chips by their color's hue, priorities,
   column dots and card edges, through copper-dark, catppuccin-mocha, copper-light, copper-dark without copper's colors
-  and copper-dark again" draws with the themes in `tests/lasso/fixtures/themes/`.
+  and copper-dark again" draws with the themes in `lib/themes/`, which every mod's tests read.
 - **Setup** `mise run setup`: the tools `mise.toml` pins, and `core.hooksPath .githooks` (the pre-commit hook formats
   staged Markdown with deno).
 - **Build** `mise run build` (without mise, `node build.mjs`): a mod is written as modules in `src/<name>/` and built,
@@ -794,20 +830,25 @@ cd ~/Repos/herdr-mods && mise run setup
   the repository holds its mods: a new mod, each mod folder's `RECIPE.md` and `preview.png`, the pre-commit hook, the
   releases and their archive), then each mod's tests in `tests/<name>/` twice, against its `mods/<name>/main.js` and
   against its `src/<name>/main.js` (a module that uses a name it does not import fails only there); a mod without tests
-  fails. They run under node's permission model: reads only in the repo and the temporary folder, writes only in the
-  temporary folder. `mise run test --test-name-pattern=UI` runs those whose name matches; without mise,
+  fails. Then each Claude Code mod: `claude plugin validate` and `claude plugin test` on its folder (Claude Code on the
+  PATH; CI installs it), and its tests in `tests/<name>/`, which start its helper process for real. node's test runner
+  runs the test files under node's permission model: reads only in the repo and the temporary folder, writes only in the
+  temporary folder; a node a test starts is bound by it too, unless started without `NODE_OPTIONS`, as the helper's
+  tests start the helper process; other programs, `claude plugin test` among them, are not.
+  `mise run test --test-name-pattern=UI` runs those whose name matches; without mise,
   `node --test tests/lasso/lasso.test.mjs` from the repo runs one file. lasso's tests check the board's data functions
   and its key paths through a fake herdr, against sample answers of gh, GitHub and az; the test file's header says which
   answers are recorded, which built by hand and which written from the documentation.
-- **Coverage** `mise run coverage` (`scripts/coverage.sh`): runs the repository's tests and each mod's against its
-  `src/<name>/main.js` once more, without the permission model, under which node collects no coverage, and writes
-  `coverage/lcov.info`. CI's `sonarcloud` job hands it to SonarQube Cloud, whose quality gate checks each PR.
+- **Coverage** `mise run coverage` (`scripts/coverage.sh`): runs the repository's tests, each mod's against its
+  `src/<name>/main.js` and each Claude Code mod's helper tests in `tests/<name>/` once more, without the permission
+  model, under which node collects no coverage, and writes `coverage/lcov.info`. CI's `sonarcloud` job hands it to
+  SonarQube Cloud, whose quality gate checks each PR.
 - **Lint** `mise run lint`: the Markdown formatting (`deno fmt --check`).
 - **Gate** `mise run gate`: what CI runs, one after the other: the build check, the tests, the coverage run, the
   Markdown check and gitleaks over the history.
-- **Release**: release-please, one package per mod in `release-please-config.json`; a mod's release is tagged
-  `<mod>-v<version>` and attaches `<mod>-v<version>.tar.gz`, the mod folder as the tag holds it, as `<mod>/`, with its
-  `.sha256`.
+- **Release**: release-please, one package per mod and per Claude Code mod in `release-please-config.json`; a release is
+  tagged `<name>-v<version>` and attaches `<name>-v<version>.tar.gz`, the mod's or Claude Code mod's folder as the tag
+  holds it, as `<name>/`, with its `.sha256`.
 - **Private names** `mise run check-private`: fails where the repository names one of these values of your own settings
   file for lasso: a GitHub owner, a hidden repo, a name a PR section's search qualifies by (`org:`, `repo:`, `user:`,
   `team:`, `author:` …), the Azure organisation, a project or team, a repo folder (not one of a single part below the

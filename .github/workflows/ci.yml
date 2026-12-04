@@ -38,7 +38,13 @@ jobs:
 
       - *mise
 
-      - name: Run the repository's tests and each mod's, against mods/<name>/main.js and src/<name>/main.js
+      # Claude Code's checks and test kit for the Claude Code mods; not in
+      # mise.toml, where it would stand in for the developer's own claude inside
+      # the repository.
+      - name: Install Claude Code
+        run: npm install --global @anthropic-ai/claude-code@2.1.336
+
+      - name: Run the repository's tests, each mod's against mods/<name>/main.js and src/<name>/main.js, and each Claude Code mod's
         run: bash scripts/test.sh
 
       # Sonar reads it: the `sonarcloud` job below and, for a fork's PR,

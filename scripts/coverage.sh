@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: scripts/coverage.sh
 # Writes coverage/lcov.info, the report Sonar reads: the coverage of the
-# repository's tests and of each mod's tests against src/<name>/main.js.
+# repository's tests, of each mod's tests against src/<name>/main.js and of
+# the tests of each Claude Code mod's helper in tests/<name>/.
 # node's test runner collects no coverage under --permission, so these runs go
 # without the permission model; scripts/test.sh is the run that enforces it.
 set -euo pipefail
@@ -25,5 +26,12 @@ fi
 for dir in mods/*/; do
   name="$(basename "$dir")"
   MOD_MAIN="src/$name/main.js" run "coverage/$name.lcov" --test-coverage-include="src/$name/**" --test-coverage-include='lib/**' --test tests/"$name"/*.test.mjs
+done
+for dir in plugins/*/; do
+  name="$(basename "$dir")"
+  tests=(tests/"$name"/*.test.mjs)
+  if ((${#tests[@]})); then
+    run "coverage/$name.lcov" --test-coverage-include="plugins/$name/**" --test "${tests[@]}"
+  fi
 done
 cat coverage/*.lcov >coverage/lcov.info
