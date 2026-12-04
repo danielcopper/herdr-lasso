@@ -126,7 +126,7 @@ test("the chat asks the helper process its terminal's label names for the conver
   assert.deepEqual(host.calls.map((c) => [c.url, c.options]), [[`http://127.0.0.1:43123${PATH}`, { headers: { [TOKEN_HEADER]: "0123456789abcdef0123456789abcdef" } }]]);
 });
 
-test("the recorded sequence's conversation draws as bubbles for the person's messages and Markdown for the answers, lists and tables included", async () => {
+test("the recorded sequence's conversation draws as bubbles for the person's messages and commands, and Markdown for the answers and the commands' output, lists and tables included", async () => {
   const { view } = await loadedChat();
   const rows = drawnRows(listOf(view.render()));
   const { rows: expected } = SAVED_CONVERSATION.conversation;
@@ -146,12 +146,13 @@ test("the recorded sequence's conversation draws as bubbles for the person's mes
   });
   assert.match(expected[1].text, /\n- `src\/time\.js` rechnet falsch um/);
   assert.match(expected[2].text, /\n\|---\|---\|---\|/);
+  assert.deepEqual(expected.filter((r) => r.kind === "output").map((r) => r.id), ["k3", "k5"]);
 });
 
-test("text in an answer can be selected", async () => {
+test("text in an answer and in a command's output can be selected", async () => {
   const { view } = await loadedChat();
   const answers = drawnRows(listOf(view.render())).flatMap((row) => findAll(row, (e) => e.kind === "textview"));
-  assert.equal(answers.length, 3);
+  assert.equal(answers.length, SAVED_CONVERSATION.conversation.rows.filter((r) => r.kind !== "user").length);
   for (const text of answers) assert.deepEqual(text.with.selectable, [true]);
 });
 
@@ -209,7 +210,7 @@ test("a row's measured height follows the zoom, so the list places its rows the 
   for (const sizes of placed) assert.deepEqual(sizes, expected);
 });
 
-const HEIGHTS = { u1: 38, a2: 96, a4: 140, c1: 38, u2: 38, a5: 44 };
+const HEIGHTS = { u1: 38, a2: 96, a4: 140, c1: 38, u2: 38, a5: 44, k1: 38, k3: 180, k4: 38, k5: 22 };
 const heightOf = (el) => HEIGHTS[el.with.id[0].slice("measure-".length).split(":")[0]];
 const placedAsMeasured = () => SAVED_CONVERSATION.conversation.rows.map((r) => HEIGHTS[r.id] + 12);
 

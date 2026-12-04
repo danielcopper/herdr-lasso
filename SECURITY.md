@@ -69,12 +69,12 @@ credentials.
   it. Outside a herdr terminal, or in a run with nobody at the prompt (`claude -p`), it starts nothing.
 - **The helper process** reads the session's transcript (the file Claude Code names for the session, under
   `~/.claude/projects/`) on each request and serves only the text of the messages typed at the prompt (a slash command
-  as its name and arguments) and of the answers, never tool calls, their output, thinking or images. It listens on
-  `127.0.0.1` at a port the system picks, and answers only a request that carries its random 128-bit token in the header
-  `x-campfire-token`; it writes its address and the token into the terminal's label with herdr's `hc label`, and removes
-  them when it ends, unless another helper has written its own there since. Whoever can read the terminal's labels
-  through herdr can ask it for the conversation; the token keeps out other programs and users that only reach the port.
-  It opens no connection of its own, so campfire-claude declares no network host. It ends with the session's process,
-  which it checks every two seconds. It writes nothing but the label, and logs only to Claude Code's debug log, through
-  campfire-claude; where it cannot start or ends with an error, campfire-claude shows one line in the session's terminal
-  with the step, or the exit code and the helper's last line on stderr.
+  as its name and arguments), of the answers and of what a built-in command wrote, never tool calls, their output,
+  thinking or images. It listens on `127.0.0.1` at a port the system picks, and answers only a request that carries its
+  random 128-bit token in the header `x-campfire-token`; it writes its address and the token into the terminal's label
+  with herdr's `hc label`, and removes them when it ends, unless another helper has written its own there since. Whoever
+  can read the terminal's labels through herdr can ask it for the conversation; the token keeps out other programs and
+  users that only reach the port. It opens no connection of its own, so campfire-claude declares no network host. It
+  ends with the session's process, which it checks every two seconds. It writes nothing but the label, and logs only to
+  Claude Code's debug log, through campfire-claude; where it cannot start or ends with an error, campfire-claude shows
+  one line in the session's terminal with the step, or the exit code and the helper's last line on stderr.

@@ -23,7 +23,8 @@ function conversationRequest(address) {
   return [`${origin}${CONVERSATION_PATH}`, { headers: { [TOKEN_HEADER]: token } }];
 }
 
-const isRow = (row) => typeof row?.id === "string" && (row.kind === "user" || row.kind === "answer") && typeof row.text === "string";
+const KINDS = new Set(["user", "answer", "output"]);
+const isRow = (row) => typeof row?.id === "string" && KINDS.has(row.kind) && typeof row.text === "string";
 
 function parseConversation(text) {
   const rows = JSON.parse(text)?.rows;

@@ -11,7 +11,8 @@ updates, tool steps, images and a text field come later.
 ## What you see
 
 - A column up to 760 px wide in the middle of the pane: your messages as bubbles at the right, on the theme's raised
-  color, a slash command you ran as `/<command> <arguments>`; each answer's text across the column, selectable.
+  color, a slash command you ran as `/<command> <arguments>`; each answer's text, and what a built-in command such as
+  `/context` wrote, across the column, selectable.
 - The list opens at its newest row. It stays hidden until the rows near its end are measured, so it does not jump; after
   a change of width or zoom it stays shown, its rows at their last heights until they are measured anew.
 - Without a conversation a line in the middle says why: no terminal, no helper process of campfire-claude for the

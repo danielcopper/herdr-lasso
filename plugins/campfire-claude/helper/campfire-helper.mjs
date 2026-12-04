@@ -5,8 +5,9 @@
 // Listens on 127.0.0.1 and names itself in the terminal's label as
 // http://127.0.0.1:<port>#<token>. GET /conversation with the token in the
 // x-campfire-token header answers { rows: [{ id, kind, text }] }, kind "user"
-// for a message the person typed or a command they ran and "answer" for an
-// answer's text, in the order the transcript holds them; where it cannot read
+// for a message the person typed or a command they ran, "answer" for an
+// answer's text and "output" for what a built-in command wrote, in the order
+// the transcript holds them; where it cannot read
 // the transcript, 500 { error }, the error also on stderr.
 
 import { Buffer } from "node:buffer";
@@ -42,16 +43,44 @@ function commandOf(text) {
   return args ? `/${name} ${args}` : `/${name}`;
 }
 
+const COMMAND = /^\s*<command-name>/;
+const OUTPUT = /^\s*<local-command-stdout>([\s\S]*?)<\/local-command-stdout>\s*$/;
+const COLORS = /\x1b\[[0-9;]*m/g;
+
+const outputOf = (text) => OUTPUT.exec(text)?.[1].replace(COLORS, "").trim();
+
 const textOf = (content) =>
   typeof content === "string"
     ? content
     : (Array.isArray(content) ? content : []).filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
 
-function rowOf(line) {
+// Claude Code saves a built-in command and its output as system rows, or as user
+// rows without an origin; an output for the terminal only (isDisplayOnly) is
+// saved again as Markdown in the meta row after it.
+function commandRowOf(line, text, displayOnly) {
+  if (COMMAND.test(text)) return { id: line.uuid, kind: "user", text: commandOf(text) };
+  const output = outputOf(text);
+  if (output === undefined) return null;
+  if (line.isDisplayOnly) {
+    displayOnly.add(line.uuid);
+    return null;
+  }
+  return output ? { id: line.uuid, kind: "output", text: output } : null;
+}
+
+function rowOf(line, displayOnly) {
   if (line.isSidechain || typeof line.uuid !== "string" || !line.uuid) return null;
-  if (line.type === "user" && line.origin?.kind === "human") {
-    const text = commandOf(textOf(line.message?.content));
-    return text.trim() ? { id: line.uuid, kind: "user", text } : null;
+  if (line.type === "system" && line.subtype === "local_command" && typeof line.content === "string") {
+    return commandRowOf(line, line.content, displayOnly);
+  }
+  if (line.type === "user") {
+    const text = textOf(line.message?.content);
+    if (line.isMeta) return displayOnly.has(line.parentUuid) && text.trim() ? { id: line.uuid, kind: "output", text } : null;
+    if (line.origin?.kind === "human") {
+      const typed = commandOf(text);
+      return typed.trim() ? { id: line.uuid, kind: "user", text: typed } : null;
+    }
+    return line.origin ? null : commandRowOf(line, text, displayOnly);
   }
   if (line.type === "assistant") {
     const text = textOf(line.message?.content);
@@ -62,6 +91,7 @@ function rowOf(line) {
 
 function conversationOf(jsonl) {
   const rows = [];
+  const displayOnly = new Set();
   for (const raw of jsonl.split("\n")) {
     if (!raw.trim()) continue;
     let line;
@@ -70,7 +100,7 @@ function conversationOf(jsonl) {
     } catch {
       continue;
     }
-    const row = rowOf(line);
+    const row = rowOf(line, displayOnly);
     if (row) rows.push(row);
   }
   return { rows };

@@ -104,6 +104,29 @@ test("a slash command the person ran is served as its bubble, /<command> <argume
   assert.deepEqual(get(address).body.rows.map((r) => r.text), ["/status", "/review", "/review src/time.js\nsrc/cart.js"]);
 });
 
+test("a built-in command saved as the person's row without an origin is served as its bubble and its output, colors taken out; an empty output, and a command a plugin ran, are not served", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const ran = (uuid, parentUuid, content, more = {}) => ({ ...local, uuid, parentUuid, rowSource: "local", promptId: `prompt_${uuid}`, ...more, message: { role: "user", content } });
+  const command = (name) => `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args></command-args>`;
+  const helper = startHelper({
+    lines: [
+      ran("l1", null, command("clear")),
+      { ...local, uuid: "l2", parentUuid: "l1", type: "system", subtype: "local_command", level: "info", isMeta: false, commandRun: { command: "clear", args: "" }, content: "<local-command-stdout></local-command-stdout>" },
+      ran("l3", "l2", command("compact")),
+      ran("l4", "l3", "<local-command-stdout>\x1b[2mCompacted (ctrl+o to see full summary)\x1b[22m</local-command-stdout>"),
+      ran("l5", "l4", command("model"), { origin: { kind: "plugin", name: "sample-plugin" } }),
+      ran("l6", "l5", "<local-command-stdout>Set model to Sample</local-command-stdout>", { origin: { kind: "plugin", name: "sample-plugin" } }),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows, [
+    { id: "l1", kind: "user", text: "/clear" },
+    { id: "l3", kind: "user", text: "/compact" },
+    { id: "l4", kind: "output", text: "Compacted (ctrl+o to see full summary)" },
+  ]);
+});
+
 test("the helper process answers nothing on its port without its token in the request's header", async () => {
   const helper = startHelper();
   const address = await addressOf(helper);

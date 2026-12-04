@@ -19,6 +19,17 @@ const command = (uuid: string, parentUuid: string, name: string, args: string) =
   ...base(uuid, parentUuid), type: "user", origin: { kind: "human" }, turnOrigin: "human",
   message: { role: "user", content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` },
 });
+const builtIn = (uuid: string, parentUuid: string, name: string, args: string) => ({
+  ...base(uuid, parentUuid), type: "system", subtype: "local_command", level: "info", isMeta: false,
+  content: `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`,
+});
+const builtInOutput = (uuid: string, parentUuid: string, name: string, args: string, output: string, more: object = {}) => ({
+  ...base(uuid, parentUuid), type: "system", subtype: "local_command", level: "info", isMeta: false, commandRun: { command: name, args },
+  content: `<local-command-stdout>${output}</local-command-stdout>`, ...more,
+});
+const localMeta = (uuid: string, parentUuid: string, content: string) => ({
+  ...base(uuid, parentUuid), type: "user", isMeta: true, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content },
+});
 const assistant = (uuid: string, parentUuid: string, content: unknown) => ({
   ...base(uuid, parentUuid), type: "assistant", requestId: `req_${uuid}`,
   message: { id: `msg_${uuid}`, type: "message", role: "assistant", model: "claude-opus-5-5", content },
@@ -42,6 +53,22 @@ const FIXED = [
 ].join("\n");
 const THANKS = "Danke. Gibt es noch einen Test für Stunden?";
 const HOURS = "Ja: `parseDuration(\"2h\")` ergibt **7200** Sekunden, und der Test dafür läuft.";
+const CONTEXT_SHOWN = " \x1b[1mContext usage\x1b[22m\n\x1b[38;2;153;153;153m⛁ ⛁ ⛶ ⛶ \x1b[39m  Opus 5.5\n\x1b[38;2;153;153;153m⛶ ⛶ ⛶ ⛶ \x1b[39m  21.4k/400k tokens (5%)";
+const CONTEXT = [
+  "## Context Usage",
+  "",
+  "**Model:** claude-opus-5-5  ",
+  "**Tokens:** 21.4k / 400k (5%)",
+  "",
+  "### Estimated usage by category",
+  "",
+  "| Category | Tokens | Percentage |",
+  "|----------|--------|------------|",
+  "| System prompt | 2.1k | 0.5% |",
+  "| Messages | 4.8k | 1.2% |",
+  "| Free space | 345.6k | 86.4% |",
+].join("\n");
+const RENAMED = "Session renamed to: parse-duration";
 
 export const SAVED_CONVERSATION = {
   terminal: "t7",
@@ -73,7 +100,13 @@ export const SAVED_CONVERSATION = {
     { type: "queue-operation", operation: "enqueue", sessionId: SESSION_ID, timestamp: "2026-12-01T09:01:00.000Z", content: THANKS },
     typed("u2", "m2", [{ type: "text", text: THANKS }, { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } }]),
     assistant("a5", "u2", [{ type: "text", text: HOURS }]),
-    { type: "last-prompt", lastPrompt: THANKS, leafUuid: "a5", sessionId: SESSION_ID },
+    builtIn("k1", "a5", "context", ""),
+    builtInOutput("k2", "k1", "context", "", CONTEXT_SHOWN, { isDisplayOnly: true }),
+    localMeta("k3", "k2", CONTEXT),
+    builtIn("k4", "k3", "rename", "parse-duration"),
+    builtInOutput("k5", "k4", "rename", "parse-duration", RENAMED),
+    localMeta("k6", "k5", "<system-reminder>Sample reminder.</system-reminder>"),
+    { type: "last-prompt", lastPrompt: THANKS, leafUuid: "k6", sessionId: SESSION_ID },
   ],
   conversation: {
     rows: [
@@ -83,6 +116,10 @@ export const SAVED_CONVERSATION = {
       { id: "c1", kind: "user", text: "/review src/time.js" },
       { id: "u2", kind: "user", text: THANKS },
       { id: "a5", kind: "answer", text: HOURS },
+      { id: "k1", kind: "user", text: "/context" },
+      { id: "k3", kind: "output", text: CONTEXT },
+      { id: "k4", kind: "user", text: "/rename parse-duration" },
+      { id: "k5", kind: "output", text: RENAMED },
     ],
   },
 };
