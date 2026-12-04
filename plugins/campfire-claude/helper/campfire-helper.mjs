@@ -48,6 +48,8 @@ const OUTPUT = /^\s*<local-command-stdout>([\s\S]*?)<\/local-command-stdout>\s*$
 const COLORS = /\x1b\[[0-9;]*m/g;
 
 const outputOf = (text) => OUTPUT.exec(text)?.[1].replace(COLORS, "").trim();
+// The chat draws an output as Markdown, which joins a paragraph's lines.
+const hardBreaks = (text) => text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 
 const textOf = (content) =>
   typeof content === "string"
@@ -65,7 +67,7 @@ function commandRowOf(line, text, displayOnly) {
     displayOnly.add(line.uuid);
     return null;
   }
-  return output ? { id: line.uuid, kind: "output", text: output } : null;
+  return output ? { id: line.uuid, kind: "output", text: hardBreaks(output) } : null;
 }
 
 function rowOf(line, displayOnly) {

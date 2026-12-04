@@ -127,6 +127,25 @@ test("a built-in command saved as the person's row without an origin is served a
   ]);
 });
 
+test("a built-in command's output keeps its line breaks, as Markdown hard breaks, and its blank lines; Markdown a command wrote for the chat is served as it is", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const ran = (uuid, parentUuid, content) => ({ ...local, uuid, parentUuid, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content } });
+  const helper = startHelper({
+    lines: [
+      ran("l1", null, "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"),
+      ran("l2", "l1", "<local-command-stdout>\x1b[2mCompacted (ctrl+o to see full summary)\x1b[22m\n\x1b[2mPreCompact [command hook] completed successfully\x1b[22m\n\nDone.</local-command-stdout>"),
+      ...SAVED_CONVERSATION.session.filter((line) => ["k1", "k2", "k3"].includes(line.uuid)),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows, [
+    { id: "l1", kind: "user", text: "/compact" },
+    { id: "l2", kind: "output", text: "Compacted (ctrl+o to see full summary)  \nPreCompact [command hook] completed successfully\n\nDone." },
+    ...SAVED_CONVERSATION.conversation.rows.filter((row) => ["k1", "k3"].includes(row.id)),
+  ]);
+});
+
 test("the helper process answers nothing on its port without its token in the request's header", async () => {
   const helper = startHelper();
   const address = await addressOf(helper);
