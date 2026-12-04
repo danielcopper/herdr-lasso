@@ -54,8 +54,11 @@ const hardBreaks = (text) => text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 const SHELL = /^\s*<bash-(?:input|stdout|stderr)>/;
 const SHELL_INPUT = /^\s*<bash-input>([\s\S]*?)<\/bash-input>\s*$/;
 const SHELL_STREAMS = [/<bash-stdout>([\s\S]*?)<\/bash-stdout>/, /<bash-stderr>([\s\S]*?)<\/bash-stderr>/];
-const ESCAPES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
-const OUTER_BLANKS = /^(?:[ \t]*\r?\n)+|\s+$/g;
+const ESCAPES = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)|\x1b[PX^_](?:[^\x1b\x9c]|\x1b(?!\\))*(?:\x1b\\|\x9c)|\x1b[ -/]*[0-~]/g;
+const OUTER_BLANKS = /^(?:[ \t]*\n)+|\s+$/g;
+
+const shown = (line) => line.replace(/\r+$/, "").split("\r").at(-1);
+const terminalOf = (text) => text.replace(ESCAPES, "").split(/\r?\n/).map(shown).join("\n").replace(OUTER_BLANKS, "");
 
 function codeBlock(text) {
   let longest = 2;
@@ -64,12 +67,11 @@ function codeBlock(text) {
   return `${fence}\n${text}\n${fence}`;
 }
 
-// Claude Code saves a `!` command as a user row without an origin, and what it
-// wrote as the row after it.
+// Claude Code saves a `!` command and its output as user rows without an origin.
 function shellRowOf(line, text) {
   const command = SHELL_INPUT.exec(text)?.[1].trim();
   if (command !== undefined) return command ? { id: line.uuid, kind: "user", text: `! ${command}` } : null;
-  const output = SHELL_STREAMS.map((stream) => (stream.exec(text)?.[1] ?? "").replace(ESCAPES, "").replace(OUTER_BLANKS, ""))
+  const output = SHELL_STREAMS.map((stream) => terminalOf(stream.exec(text)?.[1] ?? ""))
     .filter(Boolean)
     .join("\n");
   return output ? { id: line.uuid, kind: "output", text: codeBlock(output) } : null;

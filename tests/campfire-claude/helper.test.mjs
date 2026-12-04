@@ -146,7 +146,7 @@ test("a built-in command's output keeps its line breaks, as Markdown hard breaks
   ]);
 });
 
-test("a shell command the person ran with ! is served as its bubble, ! <command>, and what it wrote as a code block, stdout then stderr, escape codes taken out, its fence longer than any run of backticks in it; an empty output is not served", async () => {
+test("a shell command the person ran with ! is served as its bubble, ! <command>, and what it wrote as a code block, stdout then stderr, escape codes taken out, its fence longer than any run of backticks in it; what Claude Code saves for a command that printed nothing is served as saved; a blank command, or an output with both streams empty, is not served", async () => {
   const [, first] = SAVED_CONVERSATION.session;
   const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
   const ran = (uuid, parentUuid, content) => ({ ...local, uuid, parentUuid, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content } });
@@ -155,10 +155,12 @@ test("a shell command the person ran with ! is served as its bubble, ! <command>
       ran("s1", null, "<bash-input>git status --short\n  && git diff --stat </bash-input>"),
       ran("s2", "s1", "<bash-stdout></bash-stdout><bash-stderr>fatal: not a git repository</bash-stderr>"),
       ran("s3", "s2", "<bash-input>touch notes.md</bash-input>"),
-      ran("s4", "s3", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+      ran("s4", "s3", "<bash-stdout>(Bash completed with no output)</bash-stdout><bash-stderr></bash-stderr>"),
       ran("s5", "s4", "<bash-input>cat README.md</bash-input>"),
       ran("s6", "s5", "<bash-stdout>\n\x1b]8;;https://example.com\x07Example\x1b]8;;\x07\x1b[K\n```js\n  run()\n```\n</bash-stdout><bash-stderr>\x1b[33mwarning\x1b[0m: ``` in a quote\n</bash-stderr>"),
       ran("s7", "s6", "<bash-stderr>Command timed out</bash-stderr>"),
+      ran("s8", "s7", "<bash-input>  </bash-input>"),
+      ran("s9", "s8", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
     ],
   });
   const address = await addressOf(helper);
@@ -166,9 +168,37 @@ test("a shell command the person ran with ! is served as its bubble, ! <command>
     { id: "s1", kind: "user", text: "! git status --short\n  && git diff --stat" },
     { id: "s2", kind: "output", text: "```\nfatal: not a git repository\n```" },
     { id: "s3", kind: "user", text: "! touch notes.md" },
+    { id: "s4", kind: "output", text: "```\n(Bash completed with no output)\n```" },
     { id: "s5", kind: "user", text: "! cat README.md" },
     { id: "s6", kind: "output", text: "````\nExample\n```js\n  run()\n```\nwarning: ``` in a quote\n````" },
     { id: "s7", kind: "output", text: "```\nCommand timed out\n```" },
+  ]);
+});
+
+test("what a ! command wrote is served as a terminal shows it: every escape sequence taken out, of each line only the text after its last carriage return, the first line's indentation kept", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const wrote = (uuid, stdout) => ({ ...local, uuid, parentUuid: null, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content: `<bash-stdout>${stdout}</bash-stdout><bash-stderr></bash-stderr>` } });
+  const helper = startHelper({
+    lines: [
+      wrote("w1", "\x1b[1mbold\x1b[m\x1b(B plain"),
+      wrote("w2", "\x1bMup \x1b7saved\x1b8 \x1bcreset"),
+      wrote("w3", "\x1bP+q544e\x1b\\asked \x1bPtmux;\x1b\x1b]0;title\x07\x1b\\passed"),
+      wrote("w4", "\x9b31mred\x9b0m"),
+      wrote("w5", "Downloading  10%\rDownloading 100%\r\ndone\r\n"),
+      wrote("w6", "50%\r100%\r"),
+      wrote("w7", "\n M src/time.js\n?? notes.md\n"),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows, [
+    { id: "w1", kind: "output", text: "```\nbold plain\n```" },
+    { id: "w2", kind: "output", text: "```\nup saved reset\n```" },
+    { id: "w3", kind: "output", text: "```\nasked passed\n```" },
+    { id: "w4", kind: "output", text: "```\nred\n```" },
+    { id: "w5", kind: "output", text: "```\nDownloading 100%\ndone\n```" },
+    { id: "w6", kind: "output", text: "```\n100%\n```" },
+    { id: "w7", kind: "output", text: "```\n M src/time.js\n?? notes.md\n```" },
   ]);
 });
 
