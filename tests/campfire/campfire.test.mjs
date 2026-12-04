@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/saved-conversation.ts";
-import { HERDR_GLOBALS, catppuccinTheme, copperTheme, deferred, element, fakeCx, fakeHerdr, settle } from "../herdr-host.mjs";
+import { HERDR_GLOBALS, catppuccinTheme, copperTheme, deferred, element, fakeCx, fakeHerdr, rowHandlerRefused, settle, virtualList } from "../herdr-host.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
@@ -50,7 +50,7 @@ function fakeHost({ props = { terminal: SAVED_CONVERSATION.terminal }, terminal 
     v_flex: () => element("v_flex"),
     "TextView.markdown": (id, text) => Object.assign(element("textview"), { viewId: id, source: text }),
     "Scrollbar.vertical": (id) => Object.assign(element("scrollbar"), { listId: id }),
-    v_virtual_list: (id, count, sizes, getKey, render) => Object.assign(element("vlist"), { listId: id, count, sizes, getKey, render }),
+    v_virtual_list: virtualList,
     scroll: { y: 0, viewport: 0, content: 0 },
     "VirtualListScrollHandle.new": () => ({
       offset: () => ({ x: 0, y: host.scroll.y }),
@@ -115,6 +115,15 @@ function measureAll(view, cx, heightOf, zoom = 1) {
   }
   assert.fail("rows still being measured");
 }
+
+test("a handler registered from a row of a virtual list throws herdr's words, as herdr refuses it there; outside the rows it is taken", () => {
+  const host = fakeHost();
+  for (const method of ["on_size_change", "on_click", "on_hover", "on_mouse_down", "on_action"]) {
+    const list = host.v_virtual_list("rows", 1, [10], () => "r", () => [element("div")[method](() => {})]);
+    assert.throws(() => list.render({ start: 0, end: 1 }), { name: "TypeError", message: rowHandlerRefused(method) }, method);
+  }
+  assert.doesNotThrow(() => element("div").on_size_change(() => {}));
+});
 
 test("the mod and the tests run with only the global names herdr gives a mod", () => {
   assert.deepEqual(Object.getOwnPropertyNames(globalThis).filter((n) => !HERDR_GLOBALS.has(n) && n !== "__chatHost"), []);

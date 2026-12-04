@@ -84,6 +84,44 @@ export function deferred() {
   return { promise, resolve, reject };
 }
 
+// herdr's words for a handler registered from a virtual list's item renderer
+// (engine/quickjs/mod.rs, herdr-app 0.1.20, which refuses it while the rows
+// are laid out).
+const ROW_HANDLERS = new Set([
+  "on_click", "on_link_click", "on_selection_change", "on_resize", "on_size_change", "on_change", "token", "on_token_click",
+  "on_token_hover", "on_open_change", "on_confirm", "on_dismiss", "on_step", "on_item_click", "on_item_secondary_click",
+  "on_mouse_move", "on_window_mouse_move", "on_hover", "on_key_down", "on_key_up", "on_modifiers_changed",
+  "on_mouse_down_out", "on_drop", "on_scroll_wheel", "on_pinch", "tab_bar", "empty_group", "drop_indicator", "dock",
+]);
+const PLAIN_ROW_HANDLERS = new Set(["on_action", "on_mouse_down", "on_mouse_up", "on_window_mouse_up"]);
+const piledUp = (method) =>
+  `\`${method}\` cannot be registered from a virtual list's item renderer: the rows are rebuilt every frame, so a handler registered there would pile up for as long as the view stood`;
+export const rowHandlerRefused = (method) =>
+  PLAIN_ROW_HANDLERS.has(method)
+    ? piledUp(method)
+    : `${piledUp(method)}. Use \`on_item_click((key, cx) => ...)\` or \`on_item_secondary_click((key, event, cx) => ...)\` on the list itself, and read the row out of your own data with the stable key it gives you`;
+let layingOutRows = false;
+
+// v_virtual_list as an element "vlist" that keeps its arguments; its
+// render(range) runs the item renderer as herdr lays out the rows.
+export function virtualList(id, count, sizes, getKey, render) {
+  return Object.assign(element("vlist"), {
+    listId: id,
+    count,
+    sizes,
+    getKey,
+    render: (range) => {
+      const outer = layingOutRows;
+      layingOutRows = true;
+      try {
+        return render(range);
+      } finally {
+        layingOutRows = outer;
+      }
+    },
+  });
+}
+
 // An element of the fake gpui: it records the styling calls by name (each
 // one's last arguments in `with`, every call in `calls`) and keeps its
 // children; when(cond, fn) applies fn when cond holds, map(fn) applies fn.
@@ -91,7 +129,8 @@ export function deferred() {
 // kept with the children too; a second filling replaces the first, as in
 // herdr. A Popup draws its slots only: herdr drops the ordinary children
 // given to it (kept in `dropped`). The methods named in `lacks` it does
-// not have.
+// not have. A handler registered while a virtual list's rows are laid out
+// throws herdr's TypeError.
 const SLOTS = ["trigger", "content"];
 export function element(kind, lacks = []) {
   const el = { kind, styles: [], with: {}, calls: [], kids: [], dropped: [] };
@@ -101,6 +140,7 @@ export function element(kind, lacks = []) {
       if (p in target) return target[p];
       if (lacks.includes(p)) return undefined;
       return (...args) => {
+        if (layingOutRows && (ROW_HANDLERS.has(p) || PLAIN_ROW_HANDLERS.has(p))) throw new TypeError(rowHandlerRefused(p));
         const kids = kind === "popup" ? target.dropped : target.kids;
         if (p === "child") kids.push(args[0]);
         else if (p === "children") kids.push(...args[0]);
