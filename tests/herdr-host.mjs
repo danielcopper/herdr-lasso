@@ -102,8 +102,6 @@ export const rowHandlerRefused = (method) =>
     : `${piledUp(method)}. Use \`on_item_click((key, cx) => ...)\` or \`on_item_secondary_click((key, event, cx) => ...)\` on the list itself, and read the row out of your own data with the stable key it gives you`;
 let layingOutRows = false;
 
-// v_virtual_list as an element "vlist" that keeps its arguments; its
-// render(range) runs the item renderer as herdr lays out the rows.
 export function virtualList(id, count, sizes, getKey, render) {
   return Object.assign(element("vlist"), {
     listId: id,
@@ -129,8 +127,7 @@ export function virtualList(id, count, sizes, getKey, render) {
 // kept with the children too; a second filling replaces the first, as in
 // herdr. A Popup draws its slots only: herdr drops the ordinary children
 // given to it (kept in `dropped`). The methods named in `lacks` it does
-// not have. A handler registered while a virtual list's rows are laid out
-// throws herdr's TypeError.
+// not have.
 const SLOTS = ["trigger", "content"];
 export function element(kind, lacks = []) {
   const el = { kind, styles: [], with: {}, calls: [], kids: [], dropped: [] };
