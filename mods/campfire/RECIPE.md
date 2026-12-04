@@ -6,6 +6,8 @@ typed as bubbles, the answers' text formatted as Markdown, lists and tables incl
 campfire is in its first slice: it shows the conversation saved when the chat opens or its session starts anew; live
 updates, tool steps, images and a text field come later.
 
+campfire is in beta: what it shows and how it behaves may still change between releases.
+
 ![campfire](preview.png)
 
 ## What you see
@@ -45,8 +47,11 @@ updates, tool steps, images and a text field come later.
 
 ## Watch out
 
-- `on_size_change` reports window pixels and a list's sizes are the script's: a row's height is its measured height
-  scaled by the column's width over the measured width, so it holds at every zoom.
+- `on_size_change` reports window pixels: a row's height is the report scaled back by the width it was measured at.
+- herdr's SizeObserver reports a size only when it differs from the last one under the element's id, so a row being
+  measured asks again under a new id.
+- A row's height counts once two reports in a row agree, or at its 8th report; Markdown over 4 KiB parses after its
+  first layout, so such a row stays measured and each later report replaces its height.
 
 ## Done when
 

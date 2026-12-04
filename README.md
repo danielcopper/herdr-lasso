@@ -773,6 +773,8 @@ Claude Code mod campfire-claude starts a helper process with each interactive Cl
 which serves the session's conversation on `127.0.0.1` and writes its address and a token into the terminal's label
 `campfire`; the chat asks that address with herdr's `fetch`, the token in a request header.
 
+campfire is in beta: what it shows and how it behaves may still change between releases.
+
 1. Install campfire-claude in Claude Code, as a plugin (it needs `node` on Claude Code's PATH):
 
    ```text
