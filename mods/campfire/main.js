@@ -572,17 +572,28 @@ export function drawRow(row, t, prefix, folded = false) {
     .child(TextView.markdown(`${prefix}-${row.id}`, shownText(row)).selectable(true));
 }
 
-// ==== lib/settings.js ====
+// ==== lib/text.js ====
 
-// A mod's settings file: the path as the user reads it, and the JSON object
-// it must hold.
+const lastJoined = (texts, word) => (texts.length > 1 ? `${texts.slice(0, -1).join(", ")} ${word} ${texts.at(-1)}` : texts.join(""));
+
+export const firstLine = (text) => String(text ?? "").trim().split("\n")[0];
+export const andJoined = (texts) => lastJoined(texts, "und");
+export const orJoined = (texts) => lastJoined(texts, "oder");
+
+// ==== lib/settings.js ====
 
 // No import of herdr: scripts/check-private.mjs loads lasso's config.js, and
 // with it this module, in plain node.
 
+export const settingsFileOf = (appHome, folder) => `${appHome}/${folder}/settings.json`;
+
 export function shownPath(path, own) {
   return own && path.startsWith(`${own}/`) ? `~${path.slice(own.length)}` : path;
 }
+
+export const unreadableFile = (name, error) => `${name} ließ sich nicht lesen: ${error}`;
+
+export const readSettingsFile = (readTextFile, path) => readTextFile(path).then((text) => ({ text }), (e) => ({ error: firstLine(e?.message ?? e) }));
 
 export function readSettings(text, name) {
   if (text === null || text === undefined) return { settings: {}, errors: [] };
@@ -598,23 +609,17 @@ export function readSettings(text, name) {
 
 // ==== src/campfire/settings.js ====
 
-// The chat's settings file, campfire/settings.json in herdr's configuration
-// folder. Its one setting, thinking: "shown" (a thinking stays open),
-// "folds" (it folds to one line once it ends) or "hidden" (left out).
-
 export const SETTINGS_FOLDER = "campfire";
 export const THINKING = ["shown", "folds", "hidden"];
 export const CHAT_DEFAULTS = { thinking: "folds" };
 
-// `read`: { text } (null: no file) or { error }; `name`: the file as the
-// user reads it. A problem leaves the defaults in force.
 export function chatSettings(read, name) {
-  if ("error" in read) return { chosen: CHAT_DEFAULTS, problem: `${name} ließ sich nicht lesen: ${read.error}` };
+  if ("error" in read) return { chosen: CHAT_DEFAULTS, problem: unreadableFile(name, read.error) };
   const { settings, errors } = readSettings(read.text, name);
   if (!settings) return { chosen: CHAT_DEFAULTS, problem: errors[0] };
   const thinking = settings.thinking ?? CHAT_DEFAULTS.thinking;
   if (!THINKING.includes(thinking)) {
-    const allowed = THINKING.map((v) => `"${v}"`).join(", ").replace(/, ([^,]*)$/, " oder $1");
+    const allowed = orJoined(THINKING.map((v) => `"${v}"`));
     return { chosen: CHAT_DEFAULTS, problem: `„thinking“ in ${name} ist ${JSON.stringify(thinking)}, nicht ${allowed}; es gilt "${CHAT_DEFAULTS.thinking}"` };
   }
   return { chosen: { thinking }, problem: "" };
@@ -656,7 +661,6 @@ export const NOTICES = {
 };
 
 const NO_LIVE = { connected: false, state: "idle", rows: [], dropped: 0 };
-const errorLine = (e) => String(e?.message ?? e).split("\n")[0];
 
 function utf8Length(code) {
   if (code < 0x80) return 1;
@@ -716,9 +720,9 @@ export default class Campfire extends View {
   readSettings(cx) {
     if (this.readingSettings) return;
     this.readingSettings = true;
-    const path = `${appHome()}/${SETTINGS_FOLDER}/settings.json`;
+    const path = settingsFileOf(appHome(), SETTINGS_FOLDER);
     cx.spawn(async (cx) => {
-      const read = await readTextFile(path).then((text) => ({ text }), (e) => ({ error: errorLine(e) }));
+      const read = await readSettingsFile(readTextFile, path);
       this.readingSettings = false;
       const { chosen, problem } = chatSettings(read, shownPath(path, home()));
       if (chosen.thinking === this.chosen.thinking && problem === this.settingsProblem) return;

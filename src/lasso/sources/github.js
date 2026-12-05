@@ -3,7 +3,8 @@
 // what gh's answers and failures mean, and the source as the board uses it
 // (makeGithub).
 
-import { BoardError, DRAFT_REVIEW, NOTIFIED, PAGE, STATE_LOOKS, errorText, failure, firstLine, foldedName, isText, otherLook, personName, readMemo, repoShortName, SECTION_TONES } from "../shared.js";
+import { BoardError, DRAFT_REVIEW, NOTIFIED, PAGE, STATE_LOOKS, errorText, failure, foldedName, isText, otherLook, personName, readMemo, repoShortName, SECTION_TONES } from "../shared.js";
+import { firstLine } from "../../../lib/text.js";
 import { NO_LIVE } from "../loading.js";
 import { GH_TIMEOUT, call, what } from "../tools.js";
 import { repoOwnership } from "../kinds/list.js";

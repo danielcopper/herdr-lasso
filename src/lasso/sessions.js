@@ -2,7 +2,8 @@
 // (readClaudeSessions), and a draw builds one index (sessionIndex) that
 // each card looks itself up in.
 
-import { firstLine, isObject, itemKey, jsonOrNull } from "./shared.js";
+import { isObject, itemKey, jsonOrNull } from "./shared.js";
+import { firstLine } from "../../lib/text.js";
 
 export const AGENT_STATUS = { working: "arbeitet", blocked: "wartet auf dich", done: "fertig", idle: "bereit" };
 const URGENCY = { blocked: 0, done: 1, working: 2, idle: 3 };

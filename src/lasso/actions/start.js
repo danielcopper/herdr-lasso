@@ -1,4 +1,5 @@
-import { BoardError, firstLine, foldedName, itemKey } from "../shared.js";
+import { BoardError, foldedName, itemKey } from "../shared.js";
+import { firstLine } from "../../../lib/text.js";
 import { SH_TIMEOUT, call, what } from "../tools.js";
 
 const NAME_MAX = 60;

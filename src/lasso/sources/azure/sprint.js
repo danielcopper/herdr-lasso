@@ -3,7 +3,8 @@
 // view as makeAzure uses it (sprintView).
 
 import { home, readTextFile, writeTextFile } from "herdr";
-import { BoardError, byOrder, errorText, failure, firstLine, jsonOrNull, partly, readMemo, report } from "../../shared.js";
+import { BoardError, byOrder, errorText, failure, jsonOrNull, partly, readMemo, report } from "../../shared.js";
+import { firstLine } from "../../../../lib/text.js";
 import { NO_LIVE } from "../../loading.js";
 import { what } from "../../tools.js";
 import { NO_STORY, shownState } from "../../kinds/sprint.js";

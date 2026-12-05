@@ -5,10 +5,10 @@
 // each function that walks a path takes.
 
 import { BoardError, MOD, isObject, isText } from "./shared.js";
-import { readSettings } from "../../lib/settings.js";
+import { readSettings, settingsFileOf } from "../../lib/settings.js";
 
 export const SETTINGS_FILE = `${MOD}/settings.json`;
-export const settingsFileIn = (appHome) => `${appHome}/${SETTINGS_FILE}`;
+export const settingsFileIn = (appHome) => settingsFileOf(appHome, MOD);
 // Users have the built main.js, which carries src/lasso/main.js's header.
 export const FORM_HEADER_FILE = `~/.config/herdr-app/mods/${MOD}/main.js`;
 

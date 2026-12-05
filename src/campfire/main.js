@@ -5,7 +5,7 @@ import { askHelper, helperAddress } from "./conversation.js";
 import { WORKING_HEIGHT, drawRow, drawWorking, shownText } from "./rows.js";
 import { CHAT_DEFAULTS, SETTINGS_FOLDER, chatSettings } from "./settings.js";
 import { unzoomed } from "../../lib/zoom.js";
-import { shownPath } from "../../lib/settings.js";
+import { readSettingsFile, settingsFileOf, shownPath } from "../../lib/settings.js";
 
 export const COLUMN = 760;
 export const LIST_PADDING = 24;
@@ -33,7 +33,6 @@ export const NOTICES = {
 };
 
 const NO_LIVE = { connected: false, state: "idle", rows: [], dropped: 0 };
-const errorLine = (e) => String(e?.message ?? e).split("\n")[0];
 
 function utf8Length(code) {
   if (code < 0x80) return 1;
@@ -93,9 +92,9 @@ export default class Campfire extends View {
   readSettings(cx) {
     if (this.readingSettings) return;
     this.readingSettings = true;
-    const path = `${appHome()}/${SETTINGS_FOLDER}/settings.json`;
+    const path = settingsFileOf(appHome(), SETTINGS_FOLDER);
     cx.spawn(async (cx) => {
-      const read = await readTextFile(path).then((text) => ({ text }), (e) => ({ error: errorLine(e) }));
+      const read = await readSettingsFile(readTextFile, path);
       this.readingSettings = false;
       const { chosen, problem } = chatSettings(read, shownPath(path, home()));
       if (chosen.thinking === this.chosen.thinking && problem === this.settingsProblem) return;

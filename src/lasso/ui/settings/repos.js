@@ -4,7 +4,8 @@
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { andJoined, foldedName, isText, repoShortName, report } from "../../shared.js";
+import { foldedName, isText, repoShortName, report } from "../../shared.js";
+import { andJoined } from "../../../../lib/text.js";
 import { repoExceptions, repoFoldersProblems, trimFolder } from "../../config.js";
 import { SOURCES, sourceName } from "../../contexts.js";
 import { parseRepos, reposScan, sameKeyGroups, withExceptions } from "../../actions/start.js";
