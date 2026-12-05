@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 import { FIRE_GIF, FRAMES, GRID_H, GRID_W, checkFire, fireFrames, fireGif, lzw } from "../scripts/campfire-fire.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "campfire-fire.mjs");
-const run = (script, ...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+// Without NODE_OPTIONS, by which the runner hands its permission model, and its warning, to a node it starts.
+const run = (script, ...args) => spawnSync("env", ["-u", "NODE_OPTIONS", process.execPath, script, ...args], { encoding: "utf8" });
 
 test("the fire GIF in campfire's mod folder is what scripts/campfire-fire.mjs draws", () => {
   assert.deepEqual(checkFire(), []);
