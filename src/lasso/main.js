@@ -233,7 +233,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { appHome, checking, exec, focused, layout, nextCommand, notify, panes, props, readTextFile, run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
+import { appHome, checking, exec, focused, home, layout, nextCommand, notify, panes, props, readTextFile, run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
 import { andJoined, boardLog, cardType, errorText, firstLine, itemKey, itemLabel, lineKey, parentLabel, report, sameItem } from "./shared.js";
 import { hidePath, nameKeyAt, readConfig, startSettings } from "./config.js";
 import { CHANGED_MEANWHILE, FILE_GONE, FORM_HEADER_FILE, sameAtPaths, settingsAfter, settingsFileIn, staleRefusal, valueAt } from "./settings.js";
@@ -286,6 +286,7 @@ export * from "./commands.js";
 export * from "./related.js";
 export * from "../../lib/description.js";
 export * from "../../lib/zoom.js";
+export * from "../../lib/settings.js";
 export * from "./scroll.js";
 export * from "./sources/github.js";
 export * from "./sources/github-search.js";
@@ -753,7 +754,7 @@ export default class Board extends View {
   }
 
   settingsName() {
-    return shownPath(this.settingsFile());
+    return shownPath(this.settingsFile(), home());
   }
 
   // True when the config has views. A file that cannot be read keeps the

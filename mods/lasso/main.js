@@ -512,8 +512,10 @@ export const kindOf = (view) => KINDS[viewKind(view)] ?? null;
 // A mod's settings file: the path as the user reads it, and the JSON object
 // it must hold.
 
-export function shownPath(path) {
-  const own = home();
+// No import of herdr: scripts/check-private.mjs loads lasso's config.js, and
+// with it this module, in plain node.
+
+export function shownPath(path, own) {
   return own && path.startsWith(`${own}/`) ? `~${path.slice(own.length)}` : path;
 }
 
@@ -14370,7 +14372,7 @@ export default class Board extends View {
   }
 
   settingsName() {
-    return shownPath(this.settingsFile());
+    return shownPath(this.settingsFile(), home());
   }
 
   // True when the config has views. A file that cannot be read keeps the
