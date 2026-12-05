@@ -20,7 +20,7 @@
 // when its turn ended without one. version changes with rows; asked
 // with ?version=<n> while it is still n, the answer leaves rows out. live:
 // whether the mod is connected (from its hello until a report goes
-// missing), the session's state (busy, waiting or idle),
+// missing or fails), the session's state (busy, waiting or idle),
 // and the rows of the turn under way that the transcript does not hold yet:
 // a thinking (without ms while it lasts) and an answer's text so far. Where
 // it cannot read the transcript, 500 { error }, the error also on stderr.
@@ -333,17 +333,19 @@ class Live {
     this.skipping = false;
   }
 
-  // A report missing between two leaves holes in the turn under way: it
-  // goes, and the rest of it is left out; the mod's next hello connects
-  // again.
   numbered(seq) {
     if (!Number.isInteger(seq)) return;
-    if (seq !== this.seq + 1) {
-      this.connected = false;
-      this.turn = null;
-      this.skipping = true;
-    }
+    if (seq !== this.seq + 1) this.broken();
     this.seq = seq;
+  }
+
+  // A report missing, or taken only in part, leaves holes in the turn under
+  // way: it goes, and the rest of it is left out; the mod's next hello
+  // connects again.
+  broken() {
+    this.connected = false;
+    this.turn = null;
+    this.skipping = true;
   }
 
   begin(id, rows) {
@@ -481,9 +483,14 @@ function serve(transcript, token) {
   const report = async (body) => {
     const { seq, events } = reportOf(body);
     live.numbered(seq);
-    for (const e of events) {
-      const needsRows = e?.type === "turn" || e?.type === "text" || e?.type === "thinking";
-      live.take(e, needsRows ? (await saved()).rows : []);
+    try {
+      for (const e of events) {
+        const needsRows = e?.type === "turn" || e?.type === "text" || e?.type === "thinking";
+        live.take(e, needsRows ? (await saved()).rows : []);
+      }
+    } catch (e) {
+      live.broken();
+      throw e;
     }
   };
 

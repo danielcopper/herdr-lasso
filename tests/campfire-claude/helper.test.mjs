@@ -226,6 +226,24 @@ test("where a report goes missing, the turn under way leaves the live rows and t
   assert.deepEqual(get(address).body.live.rows, [{ id: "thinking-2", kind: "thinking", text: "Weiter." }]);
 });
 
+test("a report the helper process cannot take to its end, as where it cannot read the session file, leaves holes in the turn under way as a missing one does: the turn leaves the live rows, and the chat hears the mod is not connected until its next hello", async () => {
+  const { reported, points, session } = LIVE_ANSWER;
+  const transcript = join(PROJECTS, "unread", "session.jsonl");
+  const helper = startHelper({ lines: session.asked, transcript });
+  const address = await addressOf(helper);
+  report(address, reported.slice(0, points.thinking));
+  rmSync(transcript);
+  mkdirSync(transcript);
+  assert.equal(report(address, reported.slice(points.thinking, points.thinking + 3)).status, 500);
+  rmSync(transcript, { recursive: true });
+  helper.write(session.asked);
+  assert.deepEqual(get(address).body.live, { connected: false, state: "busy", rows: [] });
+  report(address, [{ type: "hello", state: "busy" }, ...reported.slice(points.thinking + 3, -1)]);
+  const after = get(address).body;
+  assert.deepEqual(after.live, { connected: true, state: "busy", rows: [] });
+  assert.deepEqual(after.rows, SAVED_CONVERSATION.conversation.rows.concat({ id: "u3", kind: "user", text: "Und für Minuten?" }));
+});
+
 test("an answer of the same text as one the session file held before its turn began stays live until the file holds the new one", async () => {
   const { session } = LIVE_ANSWER;
   const helper = startHelper({ lines: session.asked });
