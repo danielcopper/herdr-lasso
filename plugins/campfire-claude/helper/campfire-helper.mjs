@@ -15,12 +15,16 @@ import { spawnSync } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { homedir } from "node:os";
+import { extname, join, resolve, sep } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
 const LABEL = "campfire";
 const TOKEN_HEADER = "x-campfire-token";
 const PARENT_POLL_MS = 2000;
+// herdr-core terminals.rs: t, a digit 1-9, then digits and consonants other than l.
+const TERMINAL_ID = /^t[1-9][\dbcdfghjkmnpqrstvwxyz]*$/;
 
 function options(argv) {
   let values;
@@ -30,7 +34,13 @@ function options(argv) {
     throw new Error(`campfire-helper: ${e.message}`);
   }
   if (!values.terminal || !values.transcript) throw new Error("campfire-helper: --terminal and --transcript are required");
-  return values;
+  if (!TERMINAL_ID.test(values.terminal)) throw new Error(`campfire-helper: --terminal ${JSON.stringify(values.terminal)} is no herdr terminal id`);
+  const projects = resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+  const transcript = resolve(values.transcript);
+  if (!transcript.startsWith(projects + sep) || extname(transcript) !== ".jsonl") {
+    throw new Error(`campfire-helper: --transcript must name a .jsonl file under ${projects}`);
+  }
+  return { terminal: values.terminal, transcript };
 }
 
 const COMMAND_NAME = /<command-name>([\s\S]*?)<\/command-name>/;

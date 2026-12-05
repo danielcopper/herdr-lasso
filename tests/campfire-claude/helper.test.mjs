@@ -18,6 +18,8 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const HELPER = join(repo, "plugins/campfire-claude/helper/campfire-helper.mjs");
 const work = mkdtempSync(join(tmpdir(), "campfire-helper-"));
 after(() => rmSync(work, { recursive: true, force: true }));
+const CONFIG = join(work, "claude");
+const PROJECTS = join(CONFIG, "projects");
 
 const HC = [
   "#!/bin/sh",
@@ -34,16 +36,17 @@ const test = (name, fn) => nodeTest(name, { timeout: 15000 }, fn);
 
 let runs = 0;
 // A helper for `terminal` over a session file holding `lines` (none: no
-// file yet), its session's process `parent`.
-function startHelper({ lines = SAVED_CONVERSATION.session, terminal = SAVED_CONVERSATION.terminal, parent = null, args = null } = {}) {
+// file yet) in Claude Code's projects folder, its session's process `parent`.
+function startHelper({ lines = SAVED_CONVERSATION.session, terminal = SAVED_CONVERSATION.terminal, parent = null, args = null, transcript = join(PROJECTS, String(runs + 1), "session.jsonl"), more = {} } = {}) {
   const dir = join(work, String(++runs));
   const bin = join(dir, "bin");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "hc"), HC);
   chmodSync(join(bin, "hc"), 0o755);
-  const transcript = join(dir, "session.jsonl");
+  mkdirSync(dirname(transcript), { recursive: true });
   if (lines) writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: CONFIG, ...more };
+  for (const [name, value] of Object.entries(env)) if (value === undefined) delete env[name];
   delete env.NODE_TEST_CONTEXT;
   if (parent) env.CLAUDE_PID = String(parent);
   else delete env.CLAUDE_PID;
@@ -297,9 +300,39 @@ test("the helper process refuses an option it does not know, and starts nothing"
   assert.deepEqual(helper.calls(), []);
 });
 
+test("the helper process refuses a terminal not shaped as herdr's terminal ids, and starts nothing", async () => {
+  for (const terminal of ["t0", "t1l", "t7 x", "T7", "sample-host:t7"]) {
+    const helper = startHelper({ terminal });
+    const { code, stderr } = await helper.exited;
+    assert.equal(code, 1, terminal);
+    assert.equal(stderr, `campfire-helper: --terminal ${JSON.stringify(terminal)} is no herdr terminal id\n`);
+    assert.deepEqual(helper.calls(), []);
+  }
+});
+
+test("the helper process refuses a session file that is no .jsonl file in Claude Code's projects folder, CLAUDE_CONFIG_DIR's or else ~/.claude's, and starts nothing", async () => {
+  const home = join(work, "home");
+  const refused = [
+    { transcript: join(work, "outside.jsonl"), projects: PROJECTS },
+    { transcript: join(PROJECTS, "..", "outside.jsonl"), projects: PROJECTS },
+    { transcript: join(PROJECTS, "sample", "session.txt"), projects: PROJECTS },
+    { transcript: join(PROJECTS, "sample", "session.jsonl"), projects: join(home, ".claude", "projects"), more: { HOME: home, CLAUDE_CONFIG_DIR: undefined } },
+  ];
+  for (const { transcript, projects, more } of refused) {
+    const helper = startHelper({ transcript, more });
+    const { code, stderr } = await helper.exited;
+    assert.equal(code, 1, transcript);
+    assert.equal(stderr, `campfire-helper: --transcript must name a .jsonl file under ${projects}\n`);
+    assert.deepEqual(helper.calls(), []);
+  }
+  const helper = startHelper({ transcript: join(home, ".claude", "projects", "sample", "session.jsonl"), more: { HOME: home, CLAUDE_CONFIG_DIR: undefined } });
+  assert.deepEqual(get(await addressOf(helper)), { status: 200, body: SAVED_CONVERSATION.conversation });
+});
+
 test("where it cannot read the session file, the helper process answers its error, and writes it to stderr", async () => {
-  const transcript = mkdtempSync(join(work, "folder-"));
-  const helper = startHelper({ args: ["--terminal", SAVED_CONVERSATION.terminal, "--transcript", transcript] });
+  const transcript = join(PROJECTS, "folder", "session.jsonl");
+  mkdirSync(transcript, { recursive: true });
+  const helper = startHelper({ lines: null, transcript });
   const address = await addressOf(helper);
   const { status, body } = get(address);
   assert.equal(status, 500);
