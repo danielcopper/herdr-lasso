@@ -63,8 +63,8 @@ The line below the newest row with campfire's small fire, while the session is b
 _Avoid_: spinner, loader
 
 **campfire's settings file**:\
-`~/.config/herdr-app/campfire/settings.json`, this machine's alone, which the chat reads every second; what it holds:
-`mods/campfire/RECIPE.md`, "Settings".
+`~/.config/herdr-app/campfire/settings.json`, this machine's alone; what it holds: `mods/campfire/RECIPE.md`,
+"Settings".
 
 **Helper process**:\
 The process campfire-claude starts with an interactive Claude Code session in a herdr terminal and ends with it; it
