@@ -7,8 +7,9 @@
 // http://127.0.0.1:<port>#<token>; every request carries the token in the
 // x-campfire-token header.
 //
-// POST /live takes { events: [...] }, what the Claude Code mod reports of the
-// session as it happens (plugins/campfire-claude/hooks/register.ts).
+// POST /live takes { seq, events: [...] }, what the Claude Code mod reports
+// of the session as it happens (plugins/campfire-claude/hooks/register.ts),
+// its reports numbered from 1.
 //
 // GET /conversation answers { version, rows: [{ id, kind, text }], live:
 // { connected, state, rows } }. rows: kind "user" for a message the person
@@ -17,7 +18,8 @@
 // them, and "thinking" (with its length in ms) for a thinking the mod
 // reported, before the answer it led to. version changes with rows; asked
 // with ?version=<n> while it is still n, the answer leaves rows out. live:
-// whether the mod has reported, the session's state (busy, waiting or idle),
+// whether the mod is connected (from its hello until a report goes
+// missing), the session's state (busy, waiting or idle),
 // and the rows of the turn under way that the transcript does not hold yet:
 // a thinking (without ms while it lasts) and an answer's text so far. Where
 // it cannot read the transcript, 500 { error }, the error also on stderr.
@@ -326,6 +328,21 @@ class Live {
     this.changes = 0;
     this.counts = { thinking: 0, answer: 0 };
     this.lastAt = 0;
+    this.seq = 0;
+    this.skipping = false;
+  }
+
+  // A report missing between two leaves holes in the turn under way: it
+  // goes, and the rest of it is left out; the mod's next hello connects
+  // again.
+  numbered(seq) {
+    if (!Number.isInteger(seq)) return;
+    if (seq !== this.seq + 1) {
+      this.connected = false;
+      this.turn = null;
+      this.skipping = true;
+    }
+    this.seq = seq;
   }
 
   begin(id, rows) {
@@ -376,6 +393,8 @@ class Live {
       return;
     }
     if (!isText(e?.turn) || !isTime(e.at)) return;
+    if (this.skipping && e.type !== "turn") return;
+    this.skipping = false;
     this.lastAt = Math.max(this.lastAt, e.at);
     if (e.type === "turn") this.begin(e.turn, rows);
     else if (e.type === "text" || e.type === "thinking") this.piece(e, rows);
@@ -435,15 +454,15 @@ function readBody(req) {
   });
 }
 
-function eventsOf(body) {
-  let events;
+function reportOf(body) {
+  let report;
   try {
-    events = JSON.parse(body)?.events;
+    report = JSON.parse(body);
   } catch {
-    events = null;
+    report = null;
   }
-  if (!Array.isArray(events)) throw Object.assign(new Error("no events in the report"), { status: 400 });
-  return events;
+  if (!Array.isArray(report?.events)) throw Object.assign(new Error("no events in the report"), { status: 400 });
+  return report;
 }
 
 function serve(transcript, token) {
@@ -462,7 +481,8 @@ function serve(transcript, token) {
     return asked === version ? { version, live: live.state() } : { version, rows: live.rows(rows), live: live.state() };
   };
   const report = async (body) => {
-    const events = eventsOf(body);
+    const { seq, events } = reportOf(body);
+    live.numbered(seq);
     for (const e of events) {
       const needsRows = e?.type === "turn" || e?.type === "text" || e?.type === "thinking";
       live.take(e, needsRows ? (await saved()).rows : []);

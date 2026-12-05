@@ -97,7 +97,12 @@ function raw(address, request) {
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
 }
-const report = (address, events, options = {}) => get(address, { path: "/live", body: JSON.stringify({ events }), ...options });
+// A report numbered as the Claude Code mod numbers them, one after the other for each helper process, or as `seq` says.
+const numbers = new Map();
+function report(address, events, { seq = (numbers.get(address) ?? 0) + 1, ...options } = {}) {
+  numbers.set(address, seq);
+  return get(address, { path: "/live", body: JSON.stringify({ seq, events }), ...options });
+}
 const addressOf = async (helper) => {
   const address = await until("the helper's label", helper.label, 10000, () => `; the helper said: ${helper.stderr()}`);
   assert.match(address, SAVED_CONVERSATION.addressShape);
@@ -193,6 +198,21 @@ test("the helper process takes a report only with its token, and only as JSON of
   assert.deepEqual(get(address).body.live, SAVED_CONVERSATION.conversation.live);
   assert.deepEqual(get(address, { path: "/live", body: hello }), { status: 200, body: {} });
   assert.deepEqual(get(address).body.live, { connected: true, state: "busy", rows: [] });
+});
+
+test("where a report goes missing, the turn under way leaves the live rows and the rest of it stays out, and the chat hears the mod is not connected until its next hello; the next turn shows live again", async () => {
+  const { reported, points, session } = LIVE_ANSWER;
+  const helper = startHelper({ lines: session.asked });
+  const address = await addressOf(helper);
+  report(address, reported.slice(0, points.thinking));
+  report(address, reported.slice(points.thinking, points.thinking + 2), { seq: 3 });
+  assert.deepEqual(get(address).body.live, { connected: false, state: "busy", rows: [] });
+  report(address, [{ type: "hello", state: "busy" }, ...reported.slice(points.thinking + 2, -1)]);
+  const after = get(address).body;
+  assert.deepEqual(after.live, { connected: true, state: "busy", rows: [] });
+  assert.deepEqual(after.rows, SAVED_CONVERSATION.conversation.rows.concat({ id: "u3", kind: "user", text: "Und für Minuten?" }));
+  report(address, [{ type: "turn", turn: "t2", at: 20000 }, { type: "thinking", turn: "t2", step: 0, index: 0, text: "Weiter.", at: 20100 }]);
+  assert.deepEqual(get(address).body.live.rows, [{ id: "thinking-2", kind: "thinking", text: "Weiter." }]);
 });
 
 test("a request whose target is no address gets 404, with its token or without, and the helper process serves on", async () => {

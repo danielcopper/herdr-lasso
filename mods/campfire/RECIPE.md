@@ -57,8 +57,8 @@ shown). Thinking shows only from the moment the helper process started: none fro
   which starts it with each interactive Claude Code session in a herdr terminal, again for the new conversation after
   `/clear`, `/resume`, a branch or a restart inside the process, and ends it with the session; where it cannot start
   one, or one ends with an error, the session's terminal shows a line saying why. campfire-claude reports the text and
-  thinking of each turn, and the session's state, to the helper process as they come. The chat reads no session files of
-  its own.
+  thinking of each turn, and the session's state, to the helper process as they come; where its reports stop reaching
+  the helper process, the session's terminal shows one line saying so. The chat reads no session files of its own.
 
 ## Built from
 

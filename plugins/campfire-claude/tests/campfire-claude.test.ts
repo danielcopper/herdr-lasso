@@ -14,7 +14,7 @@ type Child = { refused?: string; exits?: { stderr: string; code: number | null; 
 // The test runner's own timer; the engine's types leave it out.
 declare function setTimeout(handler: () => void, ms: number): unknown
 
-type Posted = { url: string; headers: Record<string, string> | undefined; events: Record<string, unknown>[] }
+type Posted = { url: string; headers: Record<string, string> | undefined; seq: unknown; events: Record<string, unknown>[] }
 type Engine = {
   spawned: Spawned[]
   logged: { text: string; to: string }[]
@@ -23,19 +23,22 @@ type Engine = {
   settle: () => Promise<void>
 }
 
-// The engine beneath the mod: a session in `variables`' environment, idle,
-// its transcript at `transcript.path`, `hookEnv` answering for the
-// environment of a hook's process, spawns that go as `child` says, and the
-// requests the mod sends (`posted`, each answered as `fetched` says). Its
-// clock is the kit's mocked one, or with `time` that time, which the test
-// moves: the kit settles a running child's session only after a second.
+// The engine beneath the mod: a session in `variables`' environment, in
+// the state `status.now` names (idle by default; each session.state the mod
+// passes on sets it), its transcript at `transcript.path`, `hookEnv`
+// answering for the environment of a hook's process, spawns that go as
+// `child` says, and the requests the mod sends (`posted`, each answered as
+// `fetched` says). Its clock is the kit's mocked one, or with `time` that
+// time, which the test moves (the kit settles a running child's session only
+// after a second), and which refuses to answer while `time.fails`.
 function session(
   on: On,
   variables: Record<string, string>,
   child: Child = {},
   hookEnv: () => unknown = () => ({ value: SESSION_ENV }),
   fetched: () => unknown = () => ({ value: { status: 200, ok: true, headers: {}, text: '{}' } }),
-  time?: { now: number },
+  time?: { now: number; fails?: boolean },
+  status: { now: string } = { now: 'idle' },
 ): Engine {
   const spawned: Spawned[] = []
   const logged: { text: string; to: string }[] = []
@@ -43,7 +46,7 @@ function session(
   const transcript = { path: TRANSCRIPT }
   let settle: () => Promise<void>
   if (time) {
-    on('clock.now', () => ({ value: time.now }) as never)
+    on('clock.now', () => (time.fails ? { deny: 'clock gone' } : { value: time.now }) as never)
     settle = async () => {
       for (let seen = -1; seen !== posted.length; ) {
         seen = posted.length
@@ -52,12 +55,16 @@ function session(
     }
   } else settle = mock.clock(on).settle
   mock.env(on, variables)
-  on('session.info', () => ({ value: { transcriptPath: transcript.path, state: { status: 'idle' } } }) as never)
+  on('session.info', () => ({ value: { transcriptPath: transcript.path, state: { status: status.now } } }) as never)
   on('http.fetch', (_$, e) => {
-    posted.push({ url: e.url, headers: e.init?.headers, events: JSON.parse(String(e.init?.body)).events })
+    const { seq, events } = JSON.parse(String(e.init?.body))
+    posted.push({ url: e.url, headers: e.init?.headers, seq, events })
     return fetched() as never
   })
-  on('session.state', (_$, e) => ({ status: e.status }))
+  on('session.state', (_$, e) => {
+    status.now = e.status
+    return { status: e.status }
+  })
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('process.hookEnv', () => hookEnv() as never)
@@ -368,19 +375,51 @@ test('before a helper process names its address the mod reports nothing, and the
   expect(steps.map((s) => s.chunks)).toEqual(LIVE_ANSWER.steps.map((s) => s.chunks.map((c) => c.chunk)))
 })
 
-test('a report that fails goes to the debug log alone, and the reports after it still go', async ($, on) => {
+test("a report the helper process refuses or that does not reach it goes to the debug log, and one line in the terminal says so for the whole outage; the next report starts with the session's state anew, and the reports are numbered", async ($, on) => {
   let calls = 0
   const time = { now: 0 }
-  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, () =>
-    ++calls === 1 ? { deny: 'connection refused' } : { value: { status: 200, ok: true, headers: {}, text: '{}' } }, time)
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, () => {
+    calls++
+    if (calls === 2) return { value: { status: 413, ok: false, headers: {}, text: '{"error":"report too large"}' } }
+    if (calls === 3) return { deny: 'connection refused' }
+    return { value: { status: 200, ok: true, headers: {}, text: '{}' } }
+  }, time)
   const { posted, logged, settle } = engine
   model(on, time)
   await $.session.start(start)
   await settle()
   await liveTurn($, engine, time)
-  expect(shown(logged)).toEqual([])
-  expect(logged.some((l) => l.to === 'debug' && l.text.includes('connection refused'))).toBe(true)
-  expect(reported(posted.slice(1))).toEqual(LIVE_ANSWER.reported.slice(1))
+  expect(shown(logged)).toEqual(['campfire-claude: Der Chat bekommt keine Live-Updates (HTTP 413); er zeigt den gespeicherten Stand.'])
+  const failed = logged.filter((l) => l.to === 'debug' && l.text.startsWith('campfire-claude: report')).map((l) => l.text)
+  expect(failed.length).toBe(2)
+  expect(failed[0]).toBe('campfire-claude: report to the helper process failed: HTTP 413')
+  expect(failed[1]?.endsWith('connection refused')).toBe(true)
+  expect(posted.map((p) => p.seq)).toEqual(posted.map((_, i) => i + 1))
+  expect(posted[2]?.events[0]).toEqual({ type: 'hello', state: 'busy' })
+  expect(posted[3]?.events[0]).toEqual({ type: 'hello', state: 'busy' })
+  expect(posted.slice(4).flatMap((p) => p.events).some((e) => e.type === 'hello')).toBe(false)
+})
+
+test("the mod's first report names the session's state as it is then, busy where the helper process names its address in a turn", async ($, on) => {
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, undefined, { now: 0 }, { now: 'busy' })
+  await $.session.start(start)
+  await engine.settle()
+  expect(engine.posted.map((p) => p.events)).toEqual([[{ type: 'hello', state: 'busy' }]])
+})
+
+test("where the session's clock fails, the turn and its answer go on unchanged, and the reports carry the time last read", async ($, on) => {
+  const time = { now: 0, fails: false }
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, undefined, time)
+  model(on, time)
+  await $.session.start(start)
+  await engine.settle()
+  time.fails = true
+  const steps = await liveTurn($, engine, time)
+  expect(steps).toEqual(LIVE_ANSWER.steps.map((s, index) => ({ chunks: s.chunks.map((c) => c.chunk), result: { turnId: LIVE_ANSWER.turn, index, ...s.result } })))
+  const timed = reported(engine.posted).filter((e) => 'at' in e)
+  expect(timed.map((e) => e.type)).toEqual(LIVE_ANSWER.reported.filter((e) => 'at' in e).map((e) => e.type))
+  expect(new Set(timed.map((e) => e.at)).size).toBe(1)
+  expect(engine.logged.some((l) => l.to === 'debug' && l.text.includes('clock gone'))).toBe(true)
 })
 
 test('after /clear the reports go to the new helper process alone', async ($, on) => {

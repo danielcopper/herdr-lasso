@@ -4,10 +4,10 @@ const helpers = new Set<() => void>()
 let servedTerminal: string | null = null
 let servedTranscript: string | null = null
 
-// What the session does, reported to the helper process that serves it (the
-// helper's header names the events), in order, one report at a time: what
-// comes while one is under way goes in the next, a block's consecutive
-// pieces joined.
+// What the session does, reported to the helper process that serves it, in
+// order, one report at a time, each numbered: what comes while one is under
+// way goes in the next, a block's consecutive pieces joined. After a report
+// that failed, the next starts with the session's state anew.
 type Report = { type: string; turn?: string; step?: number; index?: number; text?: string; at?: number; state?: string }
 type Helper = { url: string; token: string }
 const SERVING = /^campfire-helper: serving (http:\/\/127\.0\.0\.1:\d{1,5})#([0-9a-f]{32})$/
@@ -15,6 +15,10 @@ const TOKEN_HEADER = 'x-campfire-token'
 let reportTo: Helper | null = null
 let pending: Report[] = []
 let sending = false
+let sent = 0
+let failing = false
+let resync: Report | null = null
+let lastAt = 0
 
 const sameBlock = (a: Report | undefined, b: Report): boolean =>
   a !== undefined && a.type === b.type && a.turn === b.turn && a.step === b.step && a.index === b.index
@@ -33,29 +37,58 @@ async function send($: EngineInterface): Promise<void> {
   try {
     while (pending.length && reportTo) {
       const to = reportTo
-      const events = pending
+      const events = resync ? [resync, ...pending] : pending
       pending = []
+      resync = null
+      let failure: string | null = null
       try {
-        await $.http.fetch(`${to.url}/live`, { method: 'POST', headers: { [TOKEN_HEADER]: to.token }, body: JSON.stringify({ events }) })
+        const answer = await $.http.fetch(`${to.url}/live`, { method: 'POST', headers: { [TOKEN_HEADER]: to.token }, body: JSON.stringify({ seq: ++sent, events }) })
+        if (!answer.ok) failure = `HTTP ${answer.status}`
       } catch (e) {
-        $.ui.log(`campfire-claude: report to the helper process failed: ${messageOf(e)}`, { to: 'debug' })
+        failure = messageOf(e)
       }
+      if (to === reportTo) await reported($, failure)
     }
   } finally {
     sending = false
   }
 }
 
+async function reported($: EngineInterface, failure: string | null): Promise<void> {
+  if (failure === null) {
+    failing = false
+    return
+  }
+  $.ui.log(`campfire-claude: report to the helper process failed: ${failure}`, { to: 'debug' })
+  if (!failing) $.ui.log(`campfire-claude: Der Chat bekommt keine Live-Updates (${failure}); er zeigt den gespeicherten Stand.`)
+  failing = true
+  resync = { type: 'hello', state: await stateOf($) }
+}
+
+async function stateOf($: EngineInterface): Promise<string> {
+  try {
+    return (await $.session.info()).state?.status ?? 'idle'
+  } catch {
+    return 'idle'
+  }
+}
+
+async function now($: EngineInterface): Promise<number> {
+  try {
+    lastAt = await $.clock.now()
+  } catch (e) {
+    $.ui.log(`campfire-claude: the session's clock failed: ${messageOf(e)}`, { to: 'debug' })
+  }
+  return lastAt
+}
+
 async function connect($: EngineInterface, helper: Helper): Promise<void> {
   reportTo = helper
   pending = []
-  let state = 'idle'
-  try {
-    state = (await $.session.info()).state?.status ?? state
-  } catch {
-    // The state then counts from the next change.
-  }
-  report($, { type: 'hello', state })
+  sent = 0
+  failing = false
+  resync = null
+  report($, { type: 'hello', state: await stateOf($) })
 }
 
 function reportChunk($: EngineInterface, turn: string, step: number, chunk: TurnStepChunk, at: number): void {
@@ -192,7 +225,7 @@ export const register: Register = (on) => {
 
   // A sub-agent's turns (agentId) are not the conversation's.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) report($, { type: 'turn', turn: e.turnId, at: await $.clock.now() })
+    if (e.agentId === undefined && reportTo) report($, { type: 'turn', turn: e.turnId, at: await now($) })
     return next(e)
   })
 
@@ -202,13 +235,13 @@ export const register: Register = (on) => {
     for (;;) {
       const piece = await stream.next()
       if (piece.done) return piece.value
-      reportChunk($, e.turnId, e.index, piece.value, await $.clock.now())
+      reportChunk($, e.turnId, e.index, piece.value, await now($))
       yield piece.value
     }
   })
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) report($, { type: 'end', turn: e.turnId, at: await $.clock.now() })
+    if (e.agentId === undefined && reportTo) report($, { type: 'end', turn: e.turnId, at: await now($) })
     return next(e)
   })
 }
