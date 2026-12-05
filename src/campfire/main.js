@@ -218,7 +218,8 @@ export default class Campfire extends View {
   measureKey(row) {
     const key = `${row.id}:${row.text.length}`;
     if (row.kind !== "thinking") return key;
-    return `${key}:${row.ms === undefined ? "now" : this.folded(row) ? "folded" : "open"}`;
+    if (row.ms === undefined) return `${key}:now`;
+    return `${key}:${this.folded(row) ? "folded" : "open"}`;
   }
 
   working() {

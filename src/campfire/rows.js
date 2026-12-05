@@ -16,7 +16,8 @@ export const shownText = (row) => shownDescription(row.text, "markdown") ?? "";
 
 function drawThinking(row, t, prefix, folded) {
   const done = row.ms !== undefined;
-  const head = done ? `${folded ? "▸" : "▾"} ${thought(row.ms)}` : THINKING_NOW;
+  const arrow = folded ? "▸" : "▾";
+  const head = done ? `${arrow} ${thought(row.ms)}` : THINKING_NOW;
   return v_flex().w_full().gap(6).text_size(THINKING_SIZE).text_color(t.dim)
     .child(div().child(head))
     .when(!done || !folded, (el) =>
