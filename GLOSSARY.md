@@ -47,15 +47,15 @@ it.\
 _Avoid_: transcript (that is Claude Code's file), history
 
 **Thinking** ("Denkt …", "Gedacht"):\
-What the model thought before an answer, as a row: open while it lasts, then, as campfire's settings file says, open,
-folded to one line with its duration, or left out. It exists only live: the helper process keeps each one it was told
-of, before the answer it led to, for as long as it runs; Claude Code's file holds none.\
+What the model thought before an answer, as a row, as campfire's settings file says: open while it lasts and then open
+or folded to one line with its duration, or never shown. It exists only live: the helper process keeps each one it was
+told of, before the answer it led to, for as long as it runs; Claude Code's file holds none.\
 _Avoid_: reasoning
 
 **Live row**:\
 A row of the turn under way that Claude Code's file does not hold yet, a thinking or an answer's text so far, as
-campfire-claude **reports** it to the helper process piece by piece; once the file holds the answer, its saved row takes
-the live row's place.\
+campfire-claude reports it to the helper process piece by piece; once the file holds the answer, its saved row takes the
+live row's place.\
 _Avoid_: stream, draft
 
 **Working line** ("Arbeitet"):\
@@ -63,8 +63,8 @@ The line below the newest row with campfire's small fire, while the session is b
 _Avoid_: spinner, loader
 
 **campfire's settings file**:\
-`~/.config/herdr-app/campfire/settings.json`, this machine's alone: `thinking` (`"shown"`, `"folds"` or `"hidden"`). The
-chat reads it every second.
+`~/.config/herdr-app/campfire/settings.json`, this machine's alone, which the chat reads every second; what it holds:
+`mods/campfire/RECIPE.md`, "Settings".
 
 **Helper process**:\
 The process campfire-claude starts with an interactive Claude Code session in a herdr terminal and ends with it; it

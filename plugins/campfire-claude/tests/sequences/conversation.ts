@@ -1,5 +1,5 @@
 // The recorded sequences of campfire, as each part sees them; which tests
-// take what: GLOSSARY.md, "Recorded sequence".
+// take them: GLOSSARY.md, "Recorded sequence".
 //
 // SAVED_CONVERSATION, a session's saved conversation: the session file the
 // helper process reads (`session`, one object per line, in the shapes Claude

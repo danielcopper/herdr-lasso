@@ -69,9 +69,9 @@ credentials.
   `/resume`, a branch or a restart inside the process, never after a compaction; the session's end (`/exit` too) stops
   it. Outside a herdr terminal, or in a run with nobody at the prompt (`claude -p`), it starts nothing. Once the helper
   names its address on its standard output, campfire-claude reports to it what the session writes as it comes (the text
-  and thinking of the main conversation's answers, where a tool step or a turn begins and ends, and the session's state,
-  never a tool's input or output, nor anything of a sub-agent), with `POST http://127.0.0.1:<port>/live` and the token
-  in `x-campfire-token`: the one network host it declares.
+  and thinking of the main conversation's answers, where a tool call starts and a model response stops, and where a turn
+  begins and ends, and the session's state, never a tool's input or output, nor anything of a sub-agent), with
+  `POST http://127.0.0.1:<port>/live` and the token in `x-campfire-token`: the one network host it declares.
 - **The helper process** reads the session's transcript (the file Claude Code names for the session, under
   `~/.claude/projects/`, or `CLAUDE_CONFIG_DIR`'s `projects/` where that is set) again once its size or time changes,
   and serves only the text of the messages typed at the prompt (a slash command as its name and arguments, a shell

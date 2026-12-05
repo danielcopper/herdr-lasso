@@ -16,7 +16,8 @@
 // typed or a command they ran, "answer" for an answer's text, "output" for
 // what a built-in or shell command wrote, in the order the transcript holds
 // them, and "thinking" (with its length in ms) for a thinking the mod
-// reported, before the answer it led to. version changes with rows; asked
+// reported, before the answer it led to, or after the row that was last
+// when its turn ended without one. version changes with rows; asked
 // with ?version=<n> while it is still n, the answer leaves rows out. live:
 // whether the mod is connected (from its hello until a report goes
 // missing), the session's state (busy, waiting or idle),

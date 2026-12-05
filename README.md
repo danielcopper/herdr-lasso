@@ -786,8 +786,8 @@ campfire is in beta: what it shows and how it behaves may still change between r
 3. Start `claude` in a herdr terminal, then, with that terminal focused, open the chat beside it:
    `herdr-app do pane.split --direction right --mod campfire`. The chat keeps that terminal while it stays open; a
    `terminal` in its props (`{ "terminal": "t7" }`) names another.
-4. Optionally, `~/.config/herdr-app/campfire/settings.json` says how thinking shows: `{ "thinking": "folds" }` (the
-   default: folded to one line with its duration once it ends), `"shown"` or `"hidden"`.
+4. Optionally, `~/.config/herdr-app/campfire/settings.json` says how thinking shows
+   ([RECIPE.md](mods/campfire/RECIPE.md), "Settings").
 
 What it reaches: the chat asks `127.0.0.1` with `fetch`, reads its settings file and runs no programs; campfire-claude
 runs the helper with `node` and reports to it on `127.0.0.1`; the helper reads the session's transcript and runs herdr's
@@ -819,11 +819,15 @@ cd ~/Repos/herdr-mods && mise run setup
   in HTML (campfire's), by `scripts/render-preview.sh <name>` (headless Firefox: a `firefox` on the PATH, else the
   flatpak `org.mozilla.firefox`). Its fonts are herdr's, beside it with their licences. Render it again when what it
   shows changes; CI does not.
-- **Colors**: a mod draws only in the theme's colors or tints of them, and its tests cover at least one copper theme
-  (copper-dark, copper-light) and one theme without copper's colors, as lasso's do: its test "UI: each draw takes its
-  colors from the theme it draws in, after a switch of the theme too: label chips by their color's hue, priorities,
-  column dots and card edges, through copper-dark, catppuccin-mocha, copper-light, copper-dark without copper's colors
-  and copper-dark again" draws with the themes in `lib/themes/`, which every mod's tests read.
+- **Fire**: campfire's working line shows `mods/campfire/fire.gif`, which `node scripts/campfire-fire.mjs` draws; draw
+  it again after a change of the script. `--check` writes nothing and fails where the GIF is not what the script draws;
+  the tests run it.
+- **Colors**: a mod draws only in the theme's colors or tints of them (campfire's fire, a GIF in colors of its own, is
+  the one exception), and its tests cover at least one copper theme (copper-dark, copper-light) and one theme without
+  copper's colors, as lasso's do: its test "UI: each draw takes its colors from the theme it draws in, after a switch of
+  the theme too: label chips by their color's hue, priorities, column dots and card edges, through copper-dark,
+  catppuccin-mocha, copper-light, copper-dark without copper's colors and copper-dark again" draws with the themes in
+  `lib/themes/`, which every mod's tests read.
 - **Setup** `mise run setup`: the tools `mise.toml` pins, and `core.hooksPath .githooks` (the pre-commit hook formats
   staged Markdown with deno).
 - **Build** `mise run build` (without mise, `node build.mjs`): a mod is written as modules in `src/<name>/` and built,
@@ -831,19 +835,19 @@ cd ~/Repos/herdr-mods && mise run setup
   writes nothing unless every mod builds. `mise run build:check` (`node build.mjs --check`) writes nothing and fails
   where a mod's `main.js` is not its fresh build. The header of `build.mjs` says why, and the rules it enforces for the
   modules.
-- **Test** `mise run test` (`scripts/test.sh`): the repository's tests in `tests/` (the build, check-private, and how
-  the repository holds its mods: a new mod, each mod folder's `RECIPE.md` and `preview.png`, the pre-commit hook, the
-  releases and their archive), then each mod's tests in `tests/<name>/` twice, against its `mods/<name>/main.js` and
-  against its `src/<name>/main.js` (a module that uses a name it does not import fails only there); a mod without tests
-  fails. Then each Claude Code mod: `claude plugin validate` and `claude plugin test` on its folder (Claude Code on the
-  PATH; CI installs it), and its tests in `tests/<name>/`, which start its helper process for real. node's test runner
-  runs the test files under node's permission model: reads only in the repo and the temporary folder, writes only in the
-  temporary folder; a node a test starts is bound by it too, unless started without `NODE_OPTIONS`, as the helper's
-  tests start the helper process; other programs, `claude plugin test` among them, are not.
-  `mise run test --test-name-pattern=UI` runs those whose name matches; without mise,
-  `node --test tests/lasso/lasso.test.mjs` from the repo runs one file. lasso's tests check the board's data functions
-  and its key paths through a fake herdr, against sample answers of gh, GitHub and az; the test file's header says which
-  answers are recorded, which built by hand and which written from the documentation.
+- **Test** `mise run test` (`scripts/test.sh`): the repository's tests in `tests/` (the build, check-private, the fire
+  GIF `scripts/campfire-fire.mjs` draws, and how the repository holds its mods: a new mod, each mod folder's `RECIPE.md`
+  and `preview.png`, the pre-commit hook, the releases and their archive), then each mod's tests in `tests/<name>/`
+  twice, against its `mods/<name>/main.js` and against its `src/<name>/main.js` (a module that uses a name it does not
+  import fails only there); a mod without tests fails. Then each Claude Code mod: `claude plugin validate` and
+  `claude plugin test` on its folder (Claude Code on the PATH; CI installs it), and its tests in `tests/<name>/`, which
+  start its helper process for real. node's test runner runs the test files under node's permission model: reads only in
+  the repo and the temporary folder, writes only in the temporary folder; a node a test starts is bound by it too,
+  unless started without `NODE_OPTIONS`, as the helper's tests start the helper process; other programs,
+  `claude plugin test` among them, are not. `mise run test --test-name-pattern=UI` runs those whose name matches;
+  without mise, `node --test tests/lasso/lasso.test.mjs` from the repo runs one file. lasso's tests check the board's
+  data functions and its key paths through a fake herdr, against sample answers of gh, GitHub and az; the test file's
+  header says which answers are recorded, which built by hand and which written from the documentation.
 - **Coverage** `mise run coverage` (`scripts/coverage.sh`): runs the repository's tests, each mod's against its
   `src/<name>/main.js` and each Claude Code mod's helper tests in `tests/<name>/` once more, without the permission
   model, under which node collects no coverage, and writes `coverage/lcov.info`. CI's `sonarcloud` job hands it to

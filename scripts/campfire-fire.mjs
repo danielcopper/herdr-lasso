@@ -33,9 +33,6 @@ function random(seed) {
 
 const heatPoint = (h) => (h < 0.12 ? "." : h < 0.26 ? "1" : h < 0.42 ? "2" : h < 0.6 ? "3" : h < 0.8 ? "4" : "5");
 
-// Each step lights the bottom row across a width that grows with the
-// intensity, and lets each row above take the heat of a point below it, a
-// little to the side, cooled by a random amount.
 function stepHeat(heat, r) {
   const centre = (FIRE_W - 1) / 2;
   const spread = 0.35 + 0.65 * INTENSITY;

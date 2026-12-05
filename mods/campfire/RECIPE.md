@@ -17,7 +17,8 @@ campfire is in beta: what it shows and how it behaves may still change between r
   answer's text, what a built-in command such as `/context` wrote, and what a shell command wrote as a code block,
   across the column, selectable.
 - A thinking as a dim line, "Denkt …" with its text below while it lasts, then "▸ Gedacht · 9 s": folded to that line by
-  default, open ("▾") or left out as the settings file says; a click opens a folded one and folds an open one.
+  default or open ("▾") as the settings file says, or never shown with "hidden"; a click opens a folded one and folds an
+  open one.
 - While the session is busy, the working line below the newest row: campfire's fire (`fire.gif`, drawn by
   `scripts/campfire-fire.mjs`) and "Arbeitet", in the theme's working color.
 - An answer's text grows as it is written and ends as the row the saved conversation holds, at the same height. The list
