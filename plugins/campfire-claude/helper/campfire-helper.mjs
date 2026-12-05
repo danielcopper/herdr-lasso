@@ -444,12 +444,9 @@ function readBody(req) {
     let size = 0;
     req.on("data", (part) => {
       size += part.length;
-      if (size > MAX_REPORT_BYTES) {
-        reject(Object.assign(new Error("report too large"), { status: 413 }));
-        req.destroy();
-      } else parts.push(part);
+      if (size <= MAX_REPORT_BYTES) parts.push(part);
     });
-    req.on("end", () => resolve(Buffer.concat(parts).toString("utf8")));
+    req.on("end", () => (size > MAX_REPORT_BYTES ? reject(Object.assign(new Error("report too large"), { status: 413 })) : resolve(Buffer.concat(parts).toString("utf8"))));
     req.on("error", reject);
   });
 }

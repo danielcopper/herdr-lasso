@@ -97,6 +97,17 @@ function raw(address, request) {
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
 }
+// A report of bytes bytes, too long for an argument, built by a node of its own as FETCH.
+const LARGE = `const [url, header, token, bytes] = process.argv.slice(1);
+fetch(url, { method: "POST", body: "[".repeat(Number(bytes)), headers: { [header]: token }, signal: AbortSignal.timeout(5000) }).then(
+  async (r) => process.stdout.write(JSON.stringify({ status: r.status, body: await r.json() })),
+  (e) => process.stdout.write(JSON.stringify({ failed: e.cause?.code ?? e.message })),
+);`;
+function postLarge(address, bytes) {
+  const r = spawnSync("env", ["-u", "NODE_OPTIONS", process.execPath, "-e", LARGE, `${address.split("#")[0]}/live`, SAVED_CONVERSATION.tokenHeader, tokenOf(address), String(bytes)], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
 // A report numbered as the Claude Code mod numbers them, one after the other for each helper process, or as `seq` says.
 const numbers = new Map();
 function report(address, events, { seq = (numbers.get(address) ?? 0) + 1, ...options } = {}) {
@@ -213,6 +224,15 @@ test("where a report goes missing, the turn under way leaves the live rows and t
   assert.deepEqual(after.rows, SAVED_CONVERSATION.conversation.rows.concat({ id: "u3", kind: "user", text: "Und für Minuten?" }));
   report(address, [{ type: "turn", turn: "t2", at: 20000 }, { type: "thinking", turn: "t2", step: 0, index: 0, text: "Weiter.", at: 20100 }]);
   assert.deepEqual(get(address).body.live.rows, [{ id: "thinking-2", kind: "thinking", text: "Weiter." }]);
+});
+
+test("the helper process refuses a report of more than 4 MiB, and one that asks with a key it does not know", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  const big = JSON.stringify({ seq: 1, events: [{ type: "hello", state: "busy", pad: "x".repeat(4 * 1024 * 1024) }] });
+  assert.deepEqual(postLarge(address, big.length), { status: 413, body: { error: "report too large" } });
+  assert.deepEqual(get(address, { path: `${SAVED_CONVERSATION.path}?since=1` }), { status: 404, body: { error: "not found" } });
+  assert.deepEqual(get(address).body.live, SAVED_CONVERSATION.conversation.live);
 });
 
 test("a request whose target is no address gets 404, with its token or without, and the helper process serves on", async () => {
