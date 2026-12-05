@@ -670,6 +670,22 @@ test("a growing answer shows its new text together with the height measured for 
   assert.deepEqual(answer(), [ANSWERED, 66 + chat.ROW_GAP]);
 });
 
+test("a saved answer that takes the place of a live one still being measured shows the live text last measured, at its height, until it is measured", async () => {
+  const live = await liveChat();
+  const { view, cx } = live;
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, () => 40);
+  await polled(live, writing("Ja: "));
+  measureAll(view, cx, () => 40);
+  await polled(live, writing(ANSWERED));
+  await polled(live, LIVE_ANSWER.served.written);
+  const answer = () => [shown(view).at(-1), listOf(view.render()).sizes.at(-1)];
+  assert.deepEqual(answer(), ["Ja: ", 40 + chat.ROW_GAP]);
+  assert.equal(listOf(view.render()).getKey(LIVE_ANSWER.served.written.rows.length - 1), "a9");
+  measureAll(view, cx, (el) => (rowIdOf(el) === "a9" ? 66 : 40));
+  assert.deepEqual(answer(), [ANSWERED, 66 + chat.ROW_GAP]);
+});
+
 test('a thinking streams open, then folds to one line with its duration, by default and with "folds"; a click opens it, another folds it again', async () => {
   for (const settingsText of [null, '{"thinking":"folds"}']) {
     const live = await liveChat({ settingsText });

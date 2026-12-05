@@ -202,6 +202,8 @@ export default class Campfire extends View {
       const was = gone.find((g) => g.kind === row.kind && g.text === row.text);
       if (!was || !(was.id in this.lastHeight)) continue;
       this.lastHeight[row.id] = this.lastHeight[was.id];
+      const drawn = this.drawn[was.id];
+      if (drawn) this.drawn[row.id] = { ...drawn, row: { ...drawn.row, id: row.id } };
       const key = this.measureKey(was);
       if (key in this.heights) this.heights[this.measureKey(row)] = this.heights[key];
     }
