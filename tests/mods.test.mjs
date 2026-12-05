@@ -75,7 +75,7 @@ test("a new mod builds, tests twice and lints with the repository's scripts as t
     assert.equal(linted.status, 0, linted.stdout + linted.stderr);
     put("tests/orphan/orphan.test.mjs", "\n");
     const orphaned = runIn(dir, "bash", ["scripts/test.sh"], { NODE_OPTIONS: QUIET });
-    assert.deepEqual([orphaned.status, orphaned.stderr], [1, "test: tests/orphan/ has no mods/orphan/, so no run would test it\n"]);
+    assert.deepEqual([orphaned.status, orphaned.stderr], [1, "test: tests/orphan/ has no mods/orphan/ or plugins/orphan/, so no run would test it\n"]);
     rmSync(join(dir, "tests/orphan"), { recursive: true });
     rmSync(join(dir, "tests/empty"), { recursive: true });
     const untested = runIn(dir, "bash", ["scripts/test.sh"], { NODE_OPTIONS: QUIET });
@@ -83,9 +83,14 @@ test("a new mod builds, tests twice and lints with the repository's scripts as t
   });
 });
 
-test("the pre-commit hook formats a mod's staged Markdown and leaves its changelog as release-please wrote it", () => {
+test("the pre-commit hook formats a mod's and a Claude Code mod's staged Markdown and leaves their changelogs as release-please wrote them, as the Markdown check does", () => {
   const home = mkdtempSync(join(tmpdir(), "mods-home-"));
-  const { dir } = scratch([".githooks/pre-commit", "deno.json"], { "mods/empty/CHANGELOG.md": CHANGELOG, "mods/empty/notes.md": "* one\n" });
+  const { dir } = scratch([".githooks/pre-commit", "deno.json"], {
+    "mods/empty/CHANGELOG.md": CHANGELOG,
+    "mods/empty/notes.md": "* one\n",
+    "plugins/empty-claude/CHANGELOG.md": CHANGELOG,
+    "plugins/empty-claude/notes.md": "* two\n",
+  });
   cleaned(home, () =>
     cleaned(dir, () => {
       const env = { HOME: home, ...GIT_ENV };
@@ -97,10 +102,14 @@ test("the pre-commit hook formats a mod's staged Markdown and leaves its changel
       chmodSync(join(dir, ".githooks/pre-commit"), 0o755);
       git("init", "-q");
       git("config", "core.hooksPath", ".githooks");
-      git("add", "--", "deno.json", "mods");
+      git("add", "--", "deno.json", "mods", "plugins");
       git("commit", "-q", "-m", "docs: x");
       assert.equal(git("show", "HEAD:mods/empty/notes.md"), "- one\n", "formatted");
       assert.equal(git("show", "HEAD:mods/empty/CHANGELOG.md"), CHANGELOG, "left alone");
+      assert.equal(git("show", "HEAD:plugins/empty-claude/notes.md"), "- two\n", "formatted");
+      assert.equal(git("show", "HEAD:plugins/empty-claude/CHANGELOG.md"), CHANGELOG, "left alone");
+      const linted = runIn(dir, "deno", ["fmt", "--check"]);
+      assert.equal(linted.status, 0, linted.stdout + linted.stderr);
     }));
 });
 
@@ -113,18 +122,32 @@ test("every mod folder carries the RECIPE.md and the preview.png herdr's sharing
   assert.deepEqual(missing, []);
 });
 
-test("each mod has a release of its own: its version and changelog in its folder, its name in the tag", () => {
+test("each mod and each Claude Code mod has a release of its own: its version and changelog in its folder, its name in the tag, a Claude Code mod's version in its plugin.json", () => {
   const config = JSON.parse(readFileSync(join(repo, "release-please-config.json"), "utf8"));
   const mods = modNames(repo);
+  const plugins = readdirSync(join(repo, "plugins"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
   assert.ok(mods.includes("lasso"));
-  assert.deepEqual(Object.keys(config.packages).sort(), mods.map((m) => `mods/${m}`));
-  for (const mod of mods) {
-    const own = { ...config, ...config.packages[`mods/${mod}`] };
-    assert.deepEqual([own["release-type"], own.component, own["include-component-in-tag"], own["changelog-path"]], ["simple", mod, true, "CHANGELOG.md"], mod);
+  assert.ok(plugins.includes("campfire-claude"));
+  const folders = [...mods.map((m) => `mods/${m}`), ...plugins.map((p) => `plugins/${p}`)];
+  assert.deepEqual(Object.keys(config.packages).sort(), folders.sort());
+  for (const folder of folders) {
+    const name = folder.split("/")[1];
+    const own = { ...config, ...config.packages[folder] };
+    assert.deepEqual([own["release-type"], own.component, own["include-component-in-tag"], own["changelog-path"]], ["simple", name, true, "CHANGELOG.md"], folder);
+  }
+  for (const plugin of plugins) {
+    assert.deepEqual(config.packages[`plugins/${plugin}`]["extra-files"], [{ type: "json", path: ".claude-plugin/plugin.json", jsonpath: "$.version" }], plugin);
   }
 });
 
-test("a mod's release archive holds its mod folder as the tag has it, under the mod's name, and is named after the tag, with its checksum", () => {
+test("the repository is a Claude Code plugin marketplace that lists each Claude Code mod by its folder, under the name its plugin.json gives", () => {
+  const market = JSON.parse(readFileSync(join(repo, ".claude-plugin/marketplace.json"), "utf8"));
+  const plugins = readdirSync(join(repo, "plugins"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), plugins.map((p) => [p, `./plugins/${p}`]));
+  for (const plugin of plugins) assert.equal(JSON.parse(readFileSync(join(repo, "plugins", plugin, ".claude-plugin/plugin.json"), "utf8")).name, plugin);
+});
+
+test("a mod's or a Claude Code mod's release archive holds its folder as the tag has it, under its name, and is named after the tag, with its checksum", () => {
   const { dir, put } = scratch(["scripts/pack.sh"], {
     "mods/empty/main.js": "export default class Empty {}\n",
     "mods/empty/mod.json": "{}\n",
@@ -132,15 +155,18 @@ test("a mod's release archive holds its mod folder as the tag has it, under the 
     "src/empty/main.js": "export default class Empty {}\n",
     "tests/empty/empty.test.mjs": "\n",
     "mods/other/main.js": "export default class Other {}\n",
+    "plugins/helping/.claude-plugin/plugin.json": '{ "name": "helping", "version": "0.1.0" }\n',
+    "plugins/helping/hooks/register.ts": "export const register = () => {}\n",
   });
   const out = mkdtempSync(join(tmpdir(), "mods-out-"));
   cleaned(out, () =>
     cleaned(dir, () => {
       const git = (...args) => assert.equal(runIn(dir, "git", args, GIT_ENV).status, 0, `git ${args.join(" ")}`);
       git("init", "-q");
-      git("add", "--", "mods", "src", "tests");
+      git("add", "--", "mods", "plugins", "src", "tests");
       git("commit", "-q", "-m", "feat: x");
       git("tag", "-a", "-m", "empty v0.1.0", "empty-v0.1.0");
+      git("tag", "-a", "-m", "helping v0.1.0", "helping-v0.1.0");
       put("mods/empty/main.js", "changed after the tag\n");
       put("mods/empty/jsconfig.json", "{}\n");
       const packed = runIn(dir, "bash", ["scripts/pack.sh", "empty-v0.1.0", out], GIT_ENV);
@@ -152,6 +178,10 @@ test("a mod's release archive holds its mod folder as the tag has it, under the 
       assert.equal(runIn(out, "tar", ["-xzOf", archive, "empty/main.js"]).stdout, "export default class Empty {}\n", "as the tag has it");
       const sum = createHash("sha256").update(readFileSync(archive)).digest("hex");
       assert.equal(readFileSync(`${archive}.sha256`, "utf8"), `${sum}  empty-v0.1.0.tar.gz\n`);
+      const plugin = runIn(dir, "bash", ["scripts/pack.sh", "helping-v0.1.0", out], GIT_ENV);
+      assert.equal(plugin.status, 0, plugin.stderr);
+      const pluginListed = runIn(out, "tar", ["-tzf", join(out, "helping-v0.1.0.tar.gz")]);
+      assert.deepEqual(pluginListed.stdout.split("\n").filter(Boolean).sort(), ["helping/", "helping/.claude-plugin/", "helping/.claude-plugin/plugin.json", "helping/hooks/", "helping/hooks/register.ts"]);
       const bad = runIn(dir, "bash", ["scripts/pack.sh", "v0.1.0", out], GIT_ENV);
       assert.deepEqual([bad.status, bad.stderr], [1, "pack: v0.1.0 is no <mod>-v<version> tag\n"]);
     }));

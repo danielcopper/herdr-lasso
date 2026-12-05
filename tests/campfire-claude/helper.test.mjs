@@ -1,0 +1,359 @@
+// The helper process of campfire-claude, started for real as the Claude Code
+// mod starts it, with a stand-in for herdr-core's `hc` first on its PATH that
+// keeps the terminal's labels in a file and logs each call. Its session file
+// is a recorded sequence's (GLOSSARY.md).
+
+import { after, test as nodeTest } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/saved-conversation.ts";
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const HELPER = join(repo, "plugins/campfire-claude/helper/campfire-helper.mjs");
+const work = mkdtempSync(join(tmpdir(), "campfire-helper-"));
+after(() => rmSync(work, { recursive: true, force: true }));
+const CONFIG = join(work, "claude");
+const PROJECTS = join(CONFIG, "projects");
+
+const HC = [
+  "#!/bin/sh",
+  'here="$(dirname "$0")"',
+  'echo "$*" >>"$here/calls"',
+  'case "$1" in',
+  `  label) printf '%s' "\${3#${SAVED_CONVERSATION.label}=}" >"$here/label" ;;`,
+  `  get) printf '{"address":"%s","labels":{"${SAVED_CONVERSATION.label}":"%s"}}' "$2" "$(cat "$here/label" 2>/dev/null)" ;;`,
+  "esac",
+  "",
+].join("\n");
+
+const test = (name, fn) => nodeTest(name, { timeout: 15000 }, fn);
+
+let runs = 0;
+// A helper for `terminal` over a session file holding `lines` (none: no
+// file yet) in Claude Code's projects folder, its session's process `parent`.
+function startHelper({ lines = SAVED_CONVERSATION.session, terminal = SAVED_CONVERSATION.terminal, parent = null, args = null, transcript = join(PROJECTS, String(runs + 1), "session.jsonl"), more = {} } = {}) {
+  const dir = join(work, String(++runs));
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "hc"), HC);
+  chmodSync(join(bin, "hc"), 0o755);
+  mkdirSync(dirname(transcript), { recursive: true });
+  if (lines) writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: CONFIG, ...more };
+  for (const [name, value] of Object.entries(env)) if (value === undefined) delete env[name];
+  delete env.NODE_TEST_CONTEXT;
+  if (parent) env.CLAUDE_PID = String(parent);
+  else delete env.CLAUDE_PID;
+  // From Node 25 on, the runner's permission model, which it hands a node it starts by NODE_OPTIONS, bars listening; Claude Code starts the helper without it.
+  const child = spawn("env", ["-u", "NODE_OPTIONS", process.execPath, HELPER, ...(args ?? ["--terminal", terminal, "--transcript", transcript])], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let stderr = "";
+  child.stderr.on("data", (d) => (stderr += d));
+  const exited = new Promise((done) => child.on("close", (code, signal) => done({ code, signal, stderr })));
+  after(() => child.kill("SIGKILL"));
+  const calls = () => (existsSync(join(bin, "calls")) ? readFileSync(join(bin, "calls"), "utf8").split("\n").filter(Boolean) : []);
+  const label = () => (existsSync(join(bin, "label")) ? readFileSync(join(bin, "label"), "utf8") : null);
+  return { child, exited, calls, label, stderr: () => stderr, setLabel: (value) => writeFileSync(join(bin, "label"), value) };
+}
+async function until(what, check, ms = 10000, said = () => "") {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) {
+    const value = check();
+    if (value) return value;
+  }
+  assert.fail(`timed out waiting for ${what}${said()}`);
+}
+// Through a node of its own, as the chat asks with fetch: from Node 25 on, the runner's permission model bars a test's own connections.
+const FETCH = `const [url, header, token] = process.argv.slice(1);
+fetch(url, { headers: header ? { [header]: token } : {}, signal: AbortSignal.timeout(5000) }).then(
+  async (r) => process.stdout.write(JSON.stringify({ status: r.status, body: await r.json() })),
+  (e) => process.stdout.write(JSON.stringify({ failed: e.cause?.code ?? e.message })),
+);`;
+const tokenOf = (address) => address.split("#")[1];
+function get(address, { path = SAVED_CONVERSATION.path, token = tokenOf(address) } = {}) {
+  const url = `${address.split("#")[0]}${path}`;
+  const r = spawnSync("env", ["-u", "NODE_OPTIONS", process.execPath, "-e", FETCH, url, ...(token === null ? [] : [SAVED_CONVERSATION.tokenHeader, token])], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+const addressOf = async (helper) => {
+  const address = await until("the helper's label", helper.label, 10000, () => `; the helper said: ${helper.stderr()}`);
+  assert.match(address, SAVED_CONVERSATION.addressShape);
+  return address;
+};
+
+test("the helper process labels its terminal with its address and serves the recorded sequence's conversation there, read from the session file", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  assert.deepEqual(helper.calls(), [`label ${SAVED_CONVERSATION.terminal} ${SAVED_CONVERSATION.label}=${address}`]);
+  assert.deepEqual(get(address), { status: 200, body: SAVED_CONVERSATION.conversation });
+});
+
+test("a slash command the person ran is served as its bubble, /<command> <arguments>, without arguments as /<command> alone", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const ran = (uuid, content) => ({ ...first, uuid, message: { role: "user", content } });
+  const helper = startHelper({
+    lines: [
+      ran("k1", "<command-message>status</command-message>\n<command-name>/status</command-name>"),
+      ran("k2", "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>  </command-args>"),
+      ran("k3", "<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>src/time.js\nsrc/cart.js</command-args>"),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows.map((r) => r.text), ["/status", "/review", "/review src/time.js\nsrc/cart.js"]);
+});
+
+test("a built-in command saved as the person's row without an origin is served as its bubble and its output, colors taken out; an empty output, and a command a plugin ran, are not served", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const ran = (uuid, parentUuid, content, more = {}) => ({ ...local, uuid, parentUuid, rowSource: "local", promptId: `prompt_${uuid}`, ...more, message: { role: "user", content } });
+  const command = (name) => `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args></command-args>`;
+  const helper = startHelper({
+    lines: [
+      ran("l1", null, command("clear")),
+      { ...local, uuid: "l2", parentUuid: "l1", type: "system", subtype: "local_command", level: "info", isMeta: false, commandRun: { command: "clear", args: "" }, content: "<local-command-stdout></local-command-stdout>" },
+      ran("l3", "l2", command("compact")),
+      ran("l4", "l3", "<local-command-stdout>\x1b[2mCompacted (ctrl+o to see full summary)\x1b[22m</local-command-stdout>"),
+      ran("l5", "l4", command("model"), { origin: { kind: "plugin", name: "sample-plugin" } }),
+      ran("l6", "l5", "<local-command-stdout>Set model to Sample</local-command-stdout>", { origin: { kind: "plugin", name: "sample-plugin" } }),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows, [
+    { id: "l1", kind: "user", text: "/clear" },
+    { id: "l3", kind: "user", text: "/compact" },
+    { id: "l4", kind: "output", text: "Compacted (ctrl+o to see full summary)" },
+  ]);
+});
+
+test("a built-in command's output keeps its line breaks, as Markdown hard breaks, and its blank lines; Markdown a command wrote for the chat is served as it is", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const ran = (uuid, parentUuid, content) => ({ ...local, uuid, parentUuid, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content } });
+  const helper = startHelper({
+    lines: [
+      ran("l1", null, "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"),
+      ran("l2", "l1", "<local-command-stdout>\x1b[2mCompacted (ctrl+o to see full summary)\x1b[22m\n\x1b[2mPreCompact [command hook] completed successfully\x1b[22m\n\nDone.</local-command-stdout>"),
+      ...SAVED_CONVERSATION.session.filter((line) => ["k1", "k2", "k3"].includes(line.uuid)),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows, [
+    { id: "l1", kind: "user", text: "/compact" },
+    { id: "l2", kind: "output", text: "Compacted (ctrl+o to see full summary)  \nPreCompact [command hook] completed successfully\n\nDone." },
+    ...SAVED_CONVERSATION.conversation.rows.filter((row) => ["k1", "k3"].includes(row.id)),
+  ]);
+});
+
+test("a shell command the person ran with ! is served as its bubble, ! <command>, and what it wrote as a code block, stdout then stderr, escape codes taken out, its fence longer than any run of backticks in it; what Claude Code saves for a command that printed nothing is served as saved; a blank command, or an output with both streams empty, is not served", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const ran = (uuid, parentUuid, content) => ({ ...local, uuid, parentUuid, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content } });
+  const helper = startHelper({
+    lines: [
+      ran("s1", null, "<bash-input>git status --short\n  && git diff --stat </bash-input>"),
+      ran("s2", "s1", "<bash-stdout></bash-stdout><bash-stderr>fatal: not a git repository</bash-stderr>"),
+      ran("s3", "s2", "<bash-input>touch notes.md</bash-input>"),
+      ran("s4", "s3", "<bash-stdout>(Bash completed with no output)</bash-stdout><bash-stderr></bash-stderr>"),
+      ran("s5", "s4", "<bash-input>cat README.md</bash-input>"),
+      ran("s6", "s5", "<bash-stdout>\n\x1b]8;;https://example.com\x07Example\x1b]8;;\x07\x1b[K\n```js\n  run()\n```\n</bash-stdout><bash-stderr>\x1b[33mwarning\x1b[0m: ``` in a quote\n</bash-stderr>"),
+      ran("s7", "s6", "<bash-stderr>Command timed out</bash-stderr>"),
+      ran("s8", "s7", "<bash-input>  </bash-input>"),
+      ran("s9", "s8", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows, [
+    { id: "s1", kind: "user", text: "! git status --short\n  && git diff --stat" },
+    { id: "s2", kind: "output", text: "```\nfatal: not a git repository\n```" },
+    { id: "s3", kind: "user", text: "! touch notes.md" },
+    { id: "s4", kind: "output", text: "```\n(Bash completed with no output)\n```" },
+    { id: "s5", kind: "user", text: "! cat README.md" },
+    { id: "s6", kind: "output", text: "````\nExample\n```js\n  run()\n```\nwarning: ``` in a quote\n````" },
+    { id: "s7", kind: "output", text: "```\nCommand timed out\n```" },
+  ]);
+});
+
+test("what a ! command wrote is served as a terminal shows it: every escape sequence taken out, of each line only the text after its last carriage return, the first line's indentation kept", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const wrote = (uuid, stdout) => ({ ...local, uuid, parentUuid: null, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content: `<bash-stdout>${stdout}</bash-stdout><bash-stderr></bash-stderr>` } });
+  const helper = startHelper({
+    lines: [
+      wrote("w1", "\x1b[1mbold\x1b[m\x1b(B plain"),
+      wrote("w2", "\x1bMup \x1b7saved\x1b8 \x1bcreset"),
+      wrote("w3", "\x1bP+q544e\x1b\\asked \x1bPtmux;\x1b\x1b]0;title\x07\x1b\\passed"),
+      wrote("w4", "\x9b31mred\x9b0m"),
+      wrote("w5", "Downloading  10%\rDownloading 100%\r\ndone\r\n"),
+      wrote("w6", "50%\r100%\r"),
+      wrote("w7", "\n M src/time.js\n?? notes.md\n"),
+      wrote("w8", "\x1bP\x9cx"),
+      wrote("w9", "\x1bXa\x9cb"),
+      wrote("w10", "\x1b]0;t\x1b[1mx\x07"),
+      wrote("w11", "\x1b[2 qx"),
+      wrote("w12", "a\r\r"),
+      wrote("w13", "\t\nx"),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address).body.rows, [
+    { id: "w1", kind: "output", text: "```\nbold plain\n```" },
+    { id: "w2", kind: "output", text: "```\nup saved reset\n```" },
+    { id: "w3", kind: "output", text: "```\nasked passed\n```" },
+    { id: "w4", kind: "output", text: "```\nred\n```" },
+    { id: "w5", kind: "output", text: "```\nDownloading 100%\ndone\n```" },
+    { id: "w6", kind: "output", text: "```\n100%\n```" },
+    { id: "w7", kind: "output", text: "```\n M src/time.js\n?? notes.md\n```" },
+    { id: "w8", kind: "output", text: "```\nx\n```" },
+    { id: "w9", kind: "output", text: "```\nb\n```" },
+    { id: "w10", kind: "output", text: "```\n0;tx\x07\n```" },
+    { id: "w11", kind: "output", text: "```\nx\n```" },
+    { id: "w12", kind: "output", text: "```\na\n```" },
+    { id: "w13", kind: "output", text: "```\nx\n```" },
+  ]);
+});
+
+test("what a ! command wrote is served in time however long its runs of unended escape sequences, of carriage returns and of blanks", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const wrote = (uuid, stdout) => ({ ...local, uuid, parentUuid: null, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content: `<bash-stdout>${stdout}</bash-stdout><bash-stderr></bash-stderr>` } });
+  const blanks = " ".repeat(150000);
+  const helper = startHelper({
+    lines: [
+      wrote("r1", `${"\x1bP".repeat(50000)}done`),
+      wrote("r2", `${"\r".repeat(150000)}done`),
+      wrote("r3", `done${blanks}!`),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address), {
+    status: 200,
+    body: {
+      rows: [
+        { id: "r1", kind: "output", text: "```\ndone\n```" },
+        { id: "r2", kind: "output", text: "```\ndone\n```" },
+        { id: "r3", kind: "output", text: `\`\`\`\ndone${blanks}!\n\`\`\`` },
+      ],
+    },
+  });
+});
+
+test("the helper process answers nothing on its port without its token in the request's header", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  const token = tokenOf(address);
+  const asked = [
+    { token: null }, { token: "0".repeat(32) }, { token: token.slice(1) }, { token: `${token}0` },
+    { path: `/${token}${SAVED_CONVERSATION.path}`, token: null }, { path: `${SAVED_CONVERSATION.path}?token=${token}`, token: null },
+    { path: `${SAVED_CONVERSATION.path}/other` }, { path: "/" },
+  ];
+  for (const ask of asked) assert.deepEqual(get(address, ask), { status: 404, body: { error: "not found" } }, JSON.stringify(ask));
+});
+
+test("the helper process serves no row without an id", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { uuid: _, ...nameless } = first;
+  const helper = startHelper({ lines: [...SAVED_CONVERSATION.session, { ...nameless, message: { role: "user", content: "Ohne Kennung." } }] });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address), { status: 200, body: SAVED_CONVERSATION.conversation });
+});
+
+test("before its session has written a session file, the helper process serves a conversation of no rows", async () => {
+  const helper = startHelper({ lines: null });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address), { status: 200, body: { rows: [] } });
+});
+
+test("the helper process ends with its session's process and takes its label off the terminal", async () => {
+  const session = spawn("sleep", ["60"]);
+  after(() => session.kill("SIGKILL"));
+  const helper = startHelper({ parent: session.pid });
+  const address = await addressOf(helper);
+  session.kill("SIGKILL");
+  const { code } = await helper.exited;
+  assert.equal(code, 0);
+  assert.deepEqual(helper.calls().slice(1), [`get ${SAVED_CONVERSATION.terminal} --json`, `label ${SAVED_CONVERSATION.terminal} ${SAVED_CONVERSATION.label}=`]);
+  assert.equal(helper.label(), "");
+  assert.deepEqual(get(address), { failed: "ECONNREFUSED" }, "nothing listens there any more");
+});
+
+test("stopped by the Claude Code mod, the helper process takes its label off the terminal, but not one another helper of the terminal has set since", async () => {
+  const own = startHelper();
+  await addressOf(own);
+  own.child.kill("SIGTERM");
+  assert.equal((await own.exited).code, 0);
+  assert.equal(own.label(), "");
+  const replaced = startHelper();
+  await addressOf(replaced);
+  replaced.setLabel("http://127.0.0.1:1/other");
+  replaced.child.kill("SIGTERM");
+  assert.equal((await replaced.exited).code, 0);
+  assert.equal(replaced.label(), "http://127.0.0.1:1/other");
+  assert.deepEqual(replaced.calls().slice(1), [`get ${SAVED_CONVERSATION.terminal} --json`]);
+});
+
+test("without a terminal the helper process starts nothing and says what it needs", async () => {
+  const helper = startHelper({ args: ["--transcript", join(work, "none.jsonl")] });
+  const { code, stderr } = await helper.exited;
+  assert.equal(code, 1);
+  assert.equal(stderr, "campfire-helper: --terminal and --transcript are required\n");
+  assert.deepEqual(helper.calls(), []);
+});
+
+test("the helper process refuses an option it does not know, and starts nothing", async () => {
+  const helper = startHelper({ args: ["--terminal", SAVED_CONVERSATION.terminal, "--transcript", join(work, "none.jsonl"), "--port", "80"] });
+  const { code, stderr } = await helper.exited;
+  assert.equal(code, 1);
+  assert.match(stderr, /^campfire-helper: Unknown option '--port'/);
+  assert.deepEqual(helper.calls(), []);
+});
+
+test("the helper process refuses a terminal not shaped as herdr's terminal ids, and starts nothing; it labels one that is", async () => {
+  for (const terminal of ["t0", "t1l", "t7 x", "T7", "sample-host:t7"]) {
+    const helper = startHelper({ terminal });
+    const { code, stderr } = await helper.exited;
+    assert.equal(code, 1, terminal);
+    assert.equal(stderr, `campfire-helper: --terminal ${JSON.stringify(terminal)} is no herdr terminal id\n`);
+    assert.deepEqual(helper.calls(), []);
+  }
+  for (const terminal of ["t4k", "t1j", "t21"]) {
+    const helper = startHelper({ terminal });
+    const address = await addressOf(helper);
+    assert.deepEqual(helper.calls(), [`label ${terminal} ${SAVED_CONVERSATION.label}=${address}`]);
+  }
+});
+
+test("the helper process refuses a session file that is no .jsonl file in Claude Code's projects folder, CLAUDE_CONFIG_DIR's or else ~/.claude's, and starts nothing", async () => {
+  const home = join(work, "home");
+  const refused = [
+    { transcript: join(work, "outside.jsonl"), projects: PROJECTS },
+    { transcript: `${PROJECTS}/../outside.jsonl`, projects: PROJECTS },
+    { transcript: join(CONFIG, "projects-other", "session.jsonl"), projects: PROJECTS },
+    { transcript: join(PROJECTS, "sample", "session.txt"), projects: PROJECTS },
+    { transcript: join(PROJECTS, "sample", "session.jsonl"), projects: join(home, ".claude", "projects"), more: { HOME: home, CLAUDE_CONFIG_DIR: undefined } },
+  ];
+  for (const { transcript, projects, more } of refused) {
+    const helper = startHelper({ transcript, more });
+    const { code, stderr } = await helper.exited;
+    assert.equal(code, 1, transcript);
+    assert.equal(stderr, `campfire-helper: --transcript must name a .jsonl file under ${projects}\n`);
+    assert.deepEqual(helper.calls(), []);
+  }
+  const helper = startHelper({ transcript: join(home, ".claude", "projects", "sample", "session.jsonl"), more: { HOME: home, CLAUDE_CONFIG_DIR: undefined } });
+  assert.deepEqual(get(await addressOf(helper)), { status: 200, body: SAVED_CONVERSATION.conversation });
+});
+
+test("where it cannot read the session file, the helper process answers its error, and writes it to stderr", async () => {
+  const transcript = join(PROJECTS, "folder", "session.jsonl");
+  mkdirSync(transcript, { recursive: true });
+  const helper = startHelper({ lines: null, transcript });
+  const address = await addressOf(helper);
+  const { status, body } = get(address);
+  assert.equal(status, 500);
+  assert.match(body.error, /^EISDIR: /);
+  await until("the error on stderr", () => helper.stderr().includes(`campfire-helper: ${body.error}\n`));
+});

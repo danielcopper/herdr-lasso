@@ -10,7 +10,8 @@ import { tellOutcomes } from "../../actions/write.js";
 import { unclearAssignLines } from "../../actions/assign.js";
 import { clampOffset, spanStarts, thumbOf } from "../../scroll.js";
 import { linesLeftBand, scrollToLine, windowedLines, windowedState } from "../band.js";
-import { ROW_BORDER, ROW_GAP, ROW_PAD, groupHead, labelChip, limitNote, listRow, sessionChip, shownOf, sideMove, thumbLook, toneChip, typeChip, typeLine, unzoomed } from "../helpers.js";
+import { ROW_BORDER, ROW_GAP, ROW_PAD, groupHead, labelChip, limitNote, listRow, sessionChip, shownOf, sideMove, thumbLook, toneChip, typeChip, typeLine } from "../helpers.js";
+import { unzoomed } from "../../../../lib/zoom.js";
 
 const tableState = (b) => b.shapeState.table;
 

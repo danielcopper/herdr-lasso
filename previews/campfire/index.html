@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>campfire</title>
+<style>
+@font-face { font-family: "Geist"; src: url("fonts/Geist.ttf"); font-display: swap; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1600px; height: 1000px; overflow: hidden; background: #14121d; }
+body { position: relative; font-family: "Geist", sans-serif; color: #e0def4; }
+.shot { position: absolute; inset: 0; width: 1600px; height: 1000px; object-fit: cover; object-position: center top; }
+.veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 18, 29, 0) 48%, rgba(20, 18, 29, 0.92) 64%, #14121d 72%); }
+.title { position: absolute; left: 80px; top: 690px; width: 620px; }
+.brand { display: flex; align-items: center; gap: 14px; font-size: 24px; letter-spacing: 0.06em; color: #aaa7c5; }
+.mark { width: 8px; height: 30px; background: #eea67d; }
+.name { display: flex; align-items: center; gap: 28px; margin: 14px 0 18px; }
+h1 { font-size: 112px; font-weight: 700; line-height: 0.95; letter-spacing: -0.04em; color: #e0def4; }
+.beta { padding: 0 7px; border-radius: 9px; font-size: 11px; line-height: 1.618; color: #e9af8f; background: #31231b; zoom: 2.2; }
+.lede { font-size: 24px; line-height: 1.35; color: #e0def4; }
+</style>
+</head>
+<body>
+<img class="shot" src="screenshot.png" alt="">
+<div class="veil"></div>
+<div class="title">
+  <div class="brand"><span class="mark"></span>HERDR MOD</div>
+  <div class="name"><h1>campfire</h1><span class="beta">Beta</span></div>
+  <p class="lede">The conversation of a Claude Code session in a herdr terminal, as a chat beside it.</p>
+</div>
+</body>
+</html>

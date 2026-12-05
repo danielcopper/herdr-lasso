@@ -1,4 +1,4 @@
-// Built from src/lasso/ by `mise run build`; edit the modules there, not this file.
+// Built from src/lasso/ and lib/ by `mise run build`; edit the modules there, not this file.
 
 // The board: one's own work from GitHub (issues and pull requests on a
 // Projects v2 board, open pull requests) and Azure DevOps, as its settings
@@ -207,7 +207,7 @@
 // the menus that rank their rows by name), commands.js (the action table,
 // which the keys of its actions, the hint line and the command menu read),
 // related.js (the items related to an item, read when its details open: what
-// is kept, their lines), description.js (a description as drawn, without
+// is kept, their lines), lib/description.js (a description as drawn, without
 // anything it could load), scroll.js (how the details scroll; the sums a
 // board column shares), sources/ (GitHub: github.js, and github-search.js
 // its search syntax for the filter; Azure in sources/azure/: common.js,
@@ -6273,7 +6273,7 @@ export const makeSources = (paths) => ({ azure: makeAzure(paths), github: makeGi
 // requests; the same read brings the item's description beside them), what
 // of them a view keeps (keptRelated), the lines the details panel walks when
 // it has the keyboard, and the heads of their sections. The description as
-// drawn is description.js's. The Board reads them (readRelated) and draws
+// drawn is lib/description.js's. The Board reads them (readRelated) and draws
 // them (ui/related.js).
 //
 // Enter on a line shows its item's details in the panel, a level down (the
@@ -6825,6 +6825,14 @@ export function typeTone(t, item) {
   return label ? hueTone(t, item.labelColors?.[label]) : "muted";
 }
 
+// ==== lib/zoom.js ====
+
+// A length herdr measured, or a wheel's move, in the script's pixels: herdr
+// reports them in the window's pixels and scales a script's lengths by its
+// zoom (gpui-kit's crates/shell/src/value.rs, scaled_px).
+
+export const unzoomed = (px) => px / (Number(settings()?.zoom) || 1);
+
 // ==== src/lasso/ui/helpers.js ====
 
 // Which tones and tints these helpers take: tones.js.
@@ -7017,11 +7025,6 @@ export function menuPanel(t, { id, rowId, width, title, rows, at, pick, head = [
     .when(below > 0, (el) => el.child(div().id(`${id}-below`).px(8).text_size(11).text_color(t.dim).child(`↓ ${below} weitere`)))
     .children(foot);
 }
-
-// A length herdr measured, or a wheel's move, in the script's pixels: herdr
-// reports them in the window's pixels and scales a script's lengths by its
-// zoom (gpui-kit's crates/shell/src/value.rs, scaled_px).
-export const unzoomed = (px) => px / (Number(settings()?.zoom) || 1);
 
 export const wheelMove = (e) => -unzoomed(e.delta?.y ?? 0);
 
@@ -8189,7 +8192,7 @@ export function restoreScroll(ui, key, back) {
 // The detail panel's sections of an item's related items (related.js): its
 // description ("BESCHREIBUNG", drawn formatted by herdr's TextView, as
 // Markdown or HTML as its source writes it, without anything it could load:
-// description.js; "keine Beschreibung" where it has none), its parent
+// lib/description.js; "keine Beschreibung" where it has none), its parent
 // ("ÜBERGEORDNET", where it has one or the source could not send it), its
 // sub-issues (an Azure work item's children), then, where it has any or the
 // source could not send them, the pull requests linked to it; one line each
@@ -13310,15 +13313,15 @@ function drawTable(b, t, mono, view, st) {
 
 export const SHAPES = { board: boardShape, issues: issuesShape, prs: prsShape, sprint: sprintShape, backlog: backlogShape, table: tableShape, placeholder: placeholderShape };
 
-// ==== src/lasso/description.js ====
+// ==== lib/description.js ====
 
-// An item's description as the details hand it to herdr's TextView
+// Text others wrote as a mod hands it to herdr's TextView
 // (shownDescription): Markdown or HTML that can load nothing.
 //
 // Why: TextView loads every http(s) image of its text with the mod's network
 // grant, which herdr gives every mod in full (herdr's src/mods.rs,
 // capabilities; gpui-kit's crates/shell/src/materialize/text_view.rs), and
-// a description is text anyone with access to the item may write. What
+// such text is written by others (an item's description, a model's answer). What
 // TextView draws as an image (gpui-kit's crates/base/src/text/format): an
 // HTML <img> with a src (html.rs), which HTML's parser also reads <image>
 // as, in HTML and as raw HTML in Markdown (markdown.rs, Node::Html); and
@@ -13373,8 +13376,7 @@ export const SHAPES = { board: boardShape, issues: issuesShape, prs: prsShape, s
 // Each step looks at the text once. A tag looks at most MAX_TAG characters
 // ahead, an image MAX_IMAGE, a URL in `<…>` up to the next `<`; a
 // comment's end is one search, and whether a blank line lies within it one
-// binary search (blankWithin); so a long hostile text costs little, and
-// the board makes it once per read (the Board's readRelated).
+// binary search (blankWithin); so a long hostile text costs little.
 
 const KEPT = new Set([
   "p", "br", "b", "strong", "i", "em", "u", "s", "del", "strike", "mark", "code", "a", "ul", "ol", "li",
@@ -13493,7 +13495,7 @@ function htmlTag(tag) {
   return url ? `<a href="${htmlText(url)}">` : "<a>";
 }
 
-// HTML as the details hand it on (see the header).
+// HTML as TextView gets it (see the header).
 function keptHtml(text) {
   const tagAt = tagReader(text);
   const commentEnd = commentReader(text);
@@ -13707,7 +13709,7 @@ function codeSpans(text, from, to, ranges) {
   }
 }
 
-// Markdown as the details hand it on (see the header).
+// Markdown as TextView gets it (see the header).
 function keptMarkdown(text) {
   const tagAt = tagReader(text);
   const commentEnd = commentReader(text);
@@ -13765,7 +13767,7 @@ function keptMarkdown(text) {
   return out.join("").replace(/!\[/g, `!${ZWSP}[`);
 }
 
-// A description as the details hand it to TextView (format: "markdown" or
+// A text as TextView gets it (format: "markdown" or
 // "html"), see the header; null where it has no text.
 export function shownDescription(text, format) {
   const raw = String(text ?? "");
@@ -14937,7 +14939,7 @@ export default class Board extends View {
       try {
         if (!related) return void (entry.data = { pr: await source.pullRequest.load(item, view) });
         const data = await source.related.load(item, view);
-        // The description as drawn, once per read (description.js).
+        // The description as drawn, once per read (lib/description.js).
         entry.shown = shownDescription(data.description, data.format);
         entry.data = data;
       } catch (e) {

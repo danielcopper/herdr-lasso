@@ -1,11 +1,9 @@
 // The mod imports "gpui-kit", "gpui-base" and "herdr", which only herdr
-// provides. A resolve/load hook hands node a stand-in for each that exports
-// every name the mod imports: View as an empty class, everything else as a
-// function (with `.new` and any other member) that calls the fake host a test
-// puts in globalThis.__boardHost, and throws when there is none. HOME points
-// at an empty temporary folder before the mod is imported (removed after the
-// run). MOD_MAIN points the tests at another copy of main.js (to see a test
-// fail against a broken one, or to run them against src/lasso/main.js).
+// provides: tests/herdr-host.mjs hands node a stand-in for each that calls the
+// fake host a test puts in globalThis.__boardHost. HOME points at an empty
+// temporary folder before the mod is imported (removed after the run).
+// MOD_MAIN points the tests at another copy of main.js (to see a test fail
+// against a broken one, or to run them against src/lasso/main.js).
 //
 // Fixtures:
 // - recorded from gh 2.96 and GitHub's GraphQL API, then reduced to six items
@@ -128,8 +126,8 @@
 //   settings.json (a person's whole setup: two Azure projects with a team
 //   each, a GitHub owner with a project, its Issues tab, its PR tab and
 //   three PR sections in their tones, the start and repo folders);
-// - copied: themes/copper-dark.json and themes/copper-light.json (the
-//   copper-design release v0.4.0, ports/herdr/), themes/catppuccin-mocha.json
+// - copied: lib/themes/copper-dark.json and lib/themes/copper-light.json (the
+//   copper-design release v0.4.0, ports/herdr/), lib/themes/catppuccin-mocha.json
 //   (Catppuccin Mocha's palette in herdr's theme form), for the colors the
 //   board draws with; layout-board-layer.json (the owner's former herdr
 //   layout, cloned from herdr 0.1.16's main layout, whose work area is a
@@ -145,72 +143,26 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { setImmediate, setTimeout } from "node:timers";
+import { setTimeout } from "node:timers";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { deserialize, serialize } from "node:v8";
+import { HERDR_GLOBALS, STALE_CX, catppuccinTheme, copperTheme, deferred, element, fakeCx as hostCx, fakeHerdr, settle, themeFile } from "../herdr-host.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
 const modDir = join(repo, "mods/lasso");
 const srcDir = join(repo, "src/lasso");
 const mainPath = process.env.MOD_MAIN ? resolve(process.env.MOD_MAIN) : join(modDir, "main.js");
-const STUBBED = new Set(["gpui-kit", "gpui-base", "herdr"]);
 const realHome = process.env.HOME;
 const tempHome = mkdtempSync(join(tmpdir(), "lasso-home-"));
 process.env.HOME = tempHome;
 after(() => rmSync(tempHome, { recursive: true, force: true }));
 
-// herdr 0.1.18's globals (engine/quickjs: mod.rs install_globals, standard/mod.rs install, sandbox.rs), without its throwing stubs.
-const HERDR_GLOBALS = new Set([
-  "AggregateError", "Array", "ArrayBuffer", "AsyncDisposableStack", "Atomics", "BigInt", "BigInt64Array", "BigUint64Array",
-  "Boolean", "DOMException", "DataView", "Date", "DisposableStack", "Error", "EvalError", "FinalizationRegistry",
-  "Float16Array", "Float32Array", "Float64Array", "Function", "Infinity", "Int16Array", "Int32Array", "Int8Array",
-  "Iterator", "JSON", "Map", "Math", "NaN", "Number", "Object", "Promise", "Proxy", "RangeError", "ReferenceError",
-  "Reflect", "RegExp", "Set", "SharedArrayBuffer", "String", "SuppressedError", "Symbol", "SyntaxError", "TypeError",
-  "URIError", "Uint16Array", "Uint32Array", "Uint8Array", "Uint8ClampedArray", "WeakMap", "WeakRef", "WeakSet", "atob",
-  "btoa", "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent", "escape", "globalThis", "isFinite",
-  "isNaN", "parseFloat", "parseInt", "performance", "queueMicrotask", "undefined", "unescape",
-  "Blob", "Buffer", "File", "URL", "URLSearchParams", "Crypto", "CryptoKey", "SubtleCrypto", "crypto",
-  "console", "process", "fetch", "window", "localStorage", "sessionStorage",
-]);
-for (const name of Object.getOwnPropertyNames(globalThis)) if (!HERDR_GLOBALS.has(name)) delete globalThis[name];
-const notGranted = (name) => () => { throw new TypeError(`process.${name}() is not granted`); };
-globalThis.process = { run: notGranted("run"), nextTick: process.nextTick, exit: notGranted("exit"), platform: process.platform, arch: process.arch };
+fakeHerdr("__boardHost");
 const clone = (value) => deserialize(serialize(value));
-
-registerHooks({
-  resolve(specifier, context, next) {
-    if (!STUBBED.has(specifier)) return next(specifier, context);
-    const parent = context.parentURL ? readFileSync(fileURLToPath(context.parentURL), "utf8") : "";
-    const clause = parent.match(new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*["']${specifier}["']`))?.[1] ?? "";
-    const names = clause.split(",").map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean);
-    return { url: `stub:${specifier}?${names.join(",")}`, shortCircuit: true };
-  },
-  load(url, context, next) {
-    if (!url.startsWith("stub:")) return next(url, context);
-    const [specifier, list] = url.slice(5).split("?");
-    const source = [
-      `const call = (name) => (...a) => {
-        const h = globalThis.__boardHost?.[name];
-        if (!h) throw new Error(\`${specifier} \${name} is not available under node\`);
-        return h(...a);
-      };`,
-      ...list
-        .split(",")
-        .filter(Boolean)
-        .map((n) =>
-          n === "View"
-            ? "export class View {}"
-            : `export const ${n} = new Proxy(call("${n}"), { get: (t, p) => (typeof p === "string" ? call("${n}." + p) : t[p]) });`,
-        ),
-    ].join("\n");
-    return { format: "module", source, shortCircuit: true };
-  },
-});
 
 const board = await import(pathToFileURL(mainPath).href);
 // The board's lines for herdr's log (boardLog), kept here rather than printed.
@@ -3158,12 +3110,6 @@ test("the data's age and PR ages read as German labels; the age counts days from
 
 // ---- UI paths through a fake herdr ----
 
-function deferred() {
-  let resolve, reject;
-  const promise = new Promise((res, rej) => ((resolve = res), (reject = rej)));
-  return { promise, resolve, reject };
-}
-
 // The UI tests' own settings file: on Azure a team and its project's pull
 // requests, and on GitHub two projects and the PR tab. hide: the hidden
 // columns of the first project's view 1; repos: more repos entries.
@@ -3233,47 +3179,6 @@ const realNow = Date.now.bind(Date);
 let clockOffset = 0;
 Date.now = () => realNow() + clockOffset;
 const advance = (ms) => (clockOffset += ms);
-
-// An element of the fake gpui: it records the styling calls by name (each
-// one's last arguments in `with`, every call in `calls`) and keeps its
-// children; when(cond, fn) applies fn when cond holds, map(fn) applies fn.
-// What fills a slot (a Popup's `trigger` and `content`) is drawn, so it is
-// kept with the children too; a second filling replaces the first, as in
-// herdr. A Popup draws its slots only: herdr drops the ordinary children
-// given to it (kept in `dropped`). The methods named in `lacks` it does
-// not have.
-const SLOTS = ["trigger", "content"];
-function element(kind, lacks = []) {
-  const el = { kind, styles: [], with: {}, calls: [], kids: [], dropped: [] };
-  const slots = new Map();
-  const proxy = new Proxy(el, {
-    get(target, p) {
-      if (p in target) return target[p];
-      if (lacks.includes(p)) return undefined;
-      return (...args) => {
-        const kids = kind === "popup" ? target.dropped : target.kids;
-        if (p === "child") kids.push(args[0]);
-        else if (p === "children") kids.push(...args[0]);
-        else if (SLOTS.includes(p)) {
-          if (slots.has(p)) target.kids[target.kids.indexOf(slots.get(p))] = args[0];
-          else target.kids.push(args[0]);
-          slots.set(p, args[0]);
-          target.with[p] = args;
-          target.calls.push([p, ...args]);
-        }
-        else if (p === "when") return args[0] ? args[1](proxy) : proxy;
-        else if (p === "map") return args[0](proxy);
-        else {
-          target.styles.push(p);
-          target.with[p] = args;
-          target.calls.push([p, ...args]);
-        }
-        return proxy;
-      };
-    },
-  });
-  return proxy;
-}
 
 // herdr's TextView as the fake gpui draws it (TextView.markdown and
 // TextView.html): an element of kind "textview" with its `format`, `viewId`
@@ -3555,104 +3460,28 @@ function fakeHost({
   return host;
 }
 
-async function settle() {
-  for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r));
+// A fake cx (tests/herdr-host.mjs) whose look() runs the copy's WATCH_MS
+// timer, and whose focus_handle is one of the host's handles: a handle that
+// knows whether it has the keyboard, from its focus() until a test says
+// otherwise (handle.held = false); its focus() takes the keyboard from the
+// others and from every input.
+function fakeCx(options = {}) {
+  return hostCx({ ...options, watchMs: board.WATCH_MS, focusHandle: boardFocusHandle });
 }
-
-// herdr's words for a cx used after the call it came with returned
-// (gpui-kit, crates/shell/src/scope.rs, StaleContext).
-const STALE_CX = "cx is no longer valid: it was captured during an earlier call and used later. Use cx.spawn or take cx from the callback arguments instead.";
-
-// A fake cx; its timers run when a test calls fire(), tick() or look().
-// bind_keys records the bindings in `bound` and gives what `bindKeys` (by
-// default: how many it got) gives or throws.
-//
-// herdr's rule for a cx (gpui-kit, crates/shell/src/typings.rs,
-// AsyncContext; scope.rs, with_context): a handler (a key, a click, an
-// action, an input's event) gets a cx for that one call, which is stale
-// once the call returns; init, cx.spawn's body and a cx.timer callback get
-// an AsyncContext, which names no call and stays valid. So call(fn) runs a
-// handler `fn` with a cx of its own that goes stale when it returns, and
-// every use of a stale cx throws herdr's words; the timers fire(), tick()
-// and look() run, and every spawn, get a lasting one, as does the cx this
-// returns, which init gets.
-function fakeCx({ bindKeys = (bindings) => bindings.length } = {}) {
-  const cx = { later: [], every: [], bound: [], stopped: 0 };
-  // A cx for one call; `lasting`: an AsyncContext, which never goes stale.
-  const scope = (lasting) => {
-    let valid = true;
-    const live = (fn) => (...args) => {
-      if (!valid) throw new Error(STALE_CX);
-      return fn(...args);
-    };
-    return {
-      end: () => {
-        if (!lasting) valid = false;
-      },
-      bind_keys: live((bindings) => (cx.bound.push(...bindings), bindKeys(bindings))),
-      // A handle that knows whether it has the keyboard: from its focus()
-      // until a test says otherwise (handle.held = false).
-      // The board's handle, one of the host's handles: its focus() takes the
-      // keyboard from the others and from every input.
-      focus_handle: live(() => {
-        const host = globalThis.__boardHost;
-        const handle = {
-          held: false,
-          focus: () => {
-            for (const h of host.handles) h.held = false;
-            handle.held = true;
-            host.focusCalls++;
-            for (const input of host.inputs ?? []) input.blur();
-          },
-          is_focused: () => handle.held,
-        };
-        host.handles.push(handle);
-        return handle;
-      }),
-      spawn: live((fn) => Promise.resolve().then(() => fn(scope(true)))),
-      timer: {
-        after: live((ms, fn) => cx.later.push(fn)),
-        // A task whose cancel() takes it out of `every`.
-        every: live((ms, fn) => {
-          cx.every.push(Object.assign(fn, { ms }));
-          return { cancel: () => (cx.every = cx.every.filter((f) => f !== fn)) };
-        }),
-      },
-      notify: live(() => {}),
-      stop_propagation: live(() => {
-        cx.stopped++;
-      }),
-      open_url: live((url) => {
-        (cx.opened ??= []).push(url);
-      }),
-    };
+function boardFocusHandle() {
+  const host = globalThis.__boardHost;
+  const handle = {
+    held: false,
+    focus: () => {
+      for (const h of host.handles) h.held = false;
+      handle.held = true;
+      host.focusCalls++;
+      for (const input of host.inputs ?? []) input.blur();
+    },
+    is_focused: () => handle.held,
   };
-  Object.assign(cx, scope(true), {
-    // Runs the handler fn with a cx of its own, stale once fn returns.
-    call(fn) {
-      const own = scope(false);
-      try {
-        return fn(own);
-      } finally {
-        own.end();
-      }
-    },
-    async fire() {
-      for (const fn of cx.later.splice(0)) fn(scope(true));
-      await settle();
-    },
-    async tick() {
-      for (const fn of cx.every) fn(scope(true));
-      await settle();
-    },
-    // One look of the copy's WATCH_MS timer, then what it queued.
-    async look() {
-      for (const fn of cx.every.filter((f) => f.ms === board.WATCH_MS)) fn(scope(true));
-      for (const fn of cx.later.splice(0)) fn(scope(true));
-      await settle();
-    },
-  });
-  return cx;
+  host.handles.push(handle);
+  return handle;
 }
 
 // ---- The board layer (fixtures/layout-board-layer.json) ----
@@ -13599,51 +13428,12 @@ test("the contrast helpers find a ratio below the need unrounded and show it to 
 });
 const OPAQUE = /^#[0-9a-f]{6}$/;
 
-// A copper theme's file in fixtures/themes/.
-const copperFile = (mode) => json(`themes/copper-${mode}.json`);
-
-// A copper theme as theme() gives it, for the colors the tests below read:
-// its file's ansi0..ansi15 and background, and its colors (foreground among
-// them) over them. herdr's resolve (src/settings.rs, herdr 0.1.17) derives
-// the panel colors from the background first and lays a file's colors over
-// them, so a color the file sets is the file's. What it derives beyond them
-// (hover, ring, solid_foreground and the terminals' own colors) is left out
-// here: no test of colors reads it. The file's top-level foreground is the
-// terminals' (herdr's terminal_foreground), which the board does not draw
-// with.
-function copperTheme(mode) {
-  const file = copperFile(mode);
-  const ansi = Object.fromEntries(file.ansi.map((c, i) => [`ansi${i}`, c]));
-  return { ...ansi, background: file.background, ...file.colors };
-}
+const copperFile = (mode) => themeFile(`copper-${mode}.json`);
 const COPPER = ["dark", "light"];
 
 // A copper theme with copper's steps for mods left out: a theme the board
 // draws with tints of its colors.
 const tintedCopper = (mode) => Object.fromEntries(Object.entries(copperTheme(mode)).filter(([name]) => !name.startsWith("copper-")));
-
-// catppuccin-mocha as theme() gives it, for the colors the tests below
-// read. Its file sets only the accent beside its terminal colors, so herdr
-// derives the rest from its background: resolve in src/settings.rs, herdr
-// 0.1.17, with its 32-bit float mix (as copper-design's herdr.py ports it).
-const f32 = Math.fround;
-const byte = (hex, i) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
-const mix = (a, b, t) => `#${[0, 1, 2].map((i) => Math.floor(f32(f32(byte(a, i) * f32(1 - f32(t))) + f32(byte(b, i) * f32(t))) + 0.5).toString(16).padStart(2, "0")).join("")}`;
-const isLight = (hex) => {
-  const [r, g, b] = [0.2126, 0.7152, 0.0722].map((w, i) => f32(f32(w) * f32(byte(hex, i) / 255)));
-  return f32(f32(r + g) + b) > 0.5;
-};
-function catppuccinTheme() {
-  const file = json("themes/catppuccin-mocha.json");
-  const bg = file.background;
-  const light = isLight(bg);
-  const fg = light ? "#1b1b1e" : "#eeeeef";
-  const panels = light
-    ? { raised: mix(bg, "#000000", 0.035), selected: "#00000012", border: "#00000017", chrome: mix(bg, "#e8e8e2", 0.6) }
-    : { raised: mix(bg, "#ffffff", 0.09), selected: "#ffffff17", border: "#ffffff18", chrome: mix(bg, "#000000", 0.32) };
-  const ansi = Object.fromEntries(file.ansi.map((c, i) => [`ansi${i}`, c]));
-  return { ...ansi, background: bg, foreground: fg, ...panels, muted: mix(bg, fg, light ? 0.66 : 0.6), dim: mix(bg, fg, light ? 0.46 : 0.38), accent: file.ansi[4], ...file.colors };
-}
 
 // The themes the board draws with tints of their colors, by name.
 const TINTED = () => ({ "copper-dark": tintedCopper("dark"), "copper-light": tintedCopper("light"), "catppuccin-mocha": catppuccinTheme() });

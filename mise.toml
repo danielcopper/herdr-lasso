@@ -16,11 +16,11 @@ description = "Fail where a mod's mods/<name>/main.js is not its fresh build; wr
 run = "node build.mjs --check"
 
 [tasks.test]
-description = "Run the repository's tests, then each mod's against mods/<name>/main.js and src/<name>/main.js"
+description = "Run the repository's tests, then each mod's against mods/<name>/main.js and src/<name>/main.js, then each Claude Code mod's"
 run = "bash scripts/test.sh"
 
 [tasks.coverage]
-description = "Write coverage/lcov.info from the repository's tests and each mod's against src/<name>/main.js"
+description = "Write coverage/lcov.info from the repository's tests, each mod's against src/<name>/main.js and each Claude Code mod's helper tests"
 run = "bash scripts/coverage.sh"
 
 [tasks.lint]

@@ -4,7 +4,7 @@
 // requests; the same read brings the item's description beside them), what
 // of them a view keeps (keptRelated), the lines the details panel walks when
 // it has the keyboard, and the heads of their sections. The description as
-// drawn is description.js's. The Board reads them (readRelated) and draws
+// drawn is lib/description.js's. The Board reads them (readRelated) and draws
 // them (ui/related.js).
 //
 // Enter on a line shows its item's details in the panel, a level down (the

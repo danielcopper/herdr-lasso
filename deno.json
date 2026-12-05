@@ -3,6 +3,7 @@
     "include": ["**/*.md"],
     "exclude": [
       "mods/*/CHANGELOG.md",
+      "plugins/*/CHANGELOG.md",
       "build/",
       ".claude/worktrees/",
       ".worktrees/"

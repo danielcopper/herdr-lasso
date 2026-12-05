@@ -205,7 +205,7 @@
 // the menus that rank their rows by name), commands.js (the action table,
 // which the keys of its actions, the hint line and the command menu read),
 // related.js (the items related to an item, read when its details open: what
-// is kept, their lines), description.js (a description as drawn, without
+// is kept, their lines), lib/description.js (a description as drawn, without
 // anything it could load), scroll.js (how the details scroll; the sums a
 // board column shares), sources/ (GitHub: github.js, and github-search.js
 // its search syntax for the filter; Azure in sources/azure/: common.js,
@@ -262,7 +262,7 @@ import { reselectIn } from "./actions/move.js";
 import { descriptionFolds, levelParts, lineShows, relatedSections, relatedState, revealLine } from "./ui/related.js";
 import { actionFor, actionName, aimOf, groupAimOf, hintsOf, keyName, keyShown, startName } from "./commands.js";
 import { LINE_PX, keptScroll, restoreScroll, scrollBy, scrollPage, scrollToEnd } from "./scroll.js";
-import { shownDescription, webUrl } from "./description.js";
+import { shownDescription, webUrl } from "../../lib/description.js";
 import { followSettingsPage, leaveSettingsPage, rowShown, settingsSituation, sideKey, walkKnobs } from "./ui/settings/index.js";
 import { drawSettingsPage } from "./ui/settings/draw.js";
 import { NOT_STARTED } from "./ui/settings/knobs.js";
@@ -283,7 +283,8 @@ export * from "./kinds/states.js";
 export * from "./select.js";
 export * from "./commands.js";
 export * from "./related.js";
-export * from "./description.js";
+export * from "../../lib/description.js";
+export * from "../../lib/zoom.js";
 export * from "./scroll.js";
 export * from "./sources/github.js";
 export * from "./sources/github-search.js";
@@ -1331,7 +1332,7 @@ export default class Board extends View {
       try {
         if (!related) return void (entry.data = { pr: await source.pullRequest.load(item, view) });
         const data = await source.related.load(item, view);
-        // The description as drawn, once per read (description.js).
+        // The description as drawn, once per read (lib/description.js).
         entry.shown = shownDescription(data.description, data.format);
         entry.data = data;
       } catch (e) {

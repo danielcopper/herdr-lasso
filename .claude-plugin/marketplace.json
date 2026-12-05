@@ -1,0 +1,16 @@
+{
+  "name": "herdr-mods",
+  "owner": {
+    "name": "danielcopper"
+  },
+  "metadata": {
+    "description": "Claude Code plugins that go with the owner's herdr mods."
+  },
+  "plugins": [
+    {
+      "name": "campfire-claude",
+      "source": "./plugins/campfire-claude",
+      "description": "Serves a Claude Code session in a herdr terminal to the campfire chat mod."
+    }
+  ]
+}

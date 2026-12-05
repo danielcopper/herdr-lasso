@@ -52,3 +52,32 @@ lasso runs inside the herdr app as a mod, with the rights herdr gives a mod, and
   repo keys and folder paths, with the name of the machine chosen there, where a key is in more than one folder, a
   repo's remotes are not read (with git's exit status) or a path holds a line break; and the stack of an unexpected
   error.
+
+### campfire and campfire-claude
+
+campfire runs inside the herdr app as a mod; campfire-claude runs inside Claude Code as a plugin. Neither holds
+credentials.
+
+- **campfire** reads herdr's terminal labels and asks, with herdr's `fetch`, the helper process the label `campfire` on
+  its terminal names: it takes the label only in the form `http://127.0.0.1:<port>#<token>`, asks only
+  `http://127.0.0.1:<port>/conversation`, and sends the token in the request header `x-campfire-token`; a terminal of
+  another machine it leaves alone. It runs no programs, reads and writes no files and keeps nothing. An answer is drawn
+  by herdr's TextView without its images, which are never loaded, as lasso draws a description.
+- **campfire-claude** starts, with each interactive Claude Code session in a herdr terminal, its helper process
+  (`node`), with the session's environment, and a new one, the old one stopped, for the new conversation after `/clear`,
+  `/resume`, a branch or a restart inside the process, never after a compaction; the session's end (`/exit` too) stops
+  it. Outside a herdr terminal, or in a run with nobody at the prompt (`claude -p`), it starts nothing.
+- **The helper process** reads the session's transcript (the file Claude Code names for the session, under
+  `~/.claude/projects/`, or `CLAUDE_CONFIG_DIR`'s `projects/` where that is set) on each request and serves only the
+  text of the messages typed at the prompt (a slash command as its name and arguments, a shell command run with `!` as
+  its command line), of the answers and of what a built-in command or a shell command run with `!` wrote (its standard
+  output and error), never tool calls, their output, thinking or images. It refuses to start for a transcript that is no
+  `.jsonl` file there, or a terminal id not shaped as herdr's. It listens on `127.0.0.1` at a port the system picks, and
+  answers only a request that carries its random 128-bit token in the header `x-campfire-token`; it writes its address
+  and the token into the terminal's label with herdr's `hc label`, and removes them when it ends, unless another helper
+  has written its own there since. Whoever can read the terminal's labels through herdr can ask it for the conversation;
+  the token keeps out other programs and users that only reach the port. It opens no connection of its own, so
+  campfire-claude declares no network host. It ends with the session's process, which it checks every two seconds. It
+  writes nothing but the label, and logs only to Claude Code's debug log, through campfire-claude; where it cannot start
+  or ends with an error, campfire-claude shows one line in the session's terminal with the step, or the exit code and
+  the helper's last line on stderr.

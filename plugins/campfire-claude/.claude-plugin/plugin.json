@@ -1,0 +1,13 @@
+{
+  "name": "campfire-claude",
+  "version": "0.1.0",
+  "description": "Serves a Claude Code session in a herdr terminal to the campfire chat mod: starts the session's helper process, which reads the saved conversation.",
+  "author": {
+    "name": "danielcopper"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/danielcopper/herdr-mods",
+  "network": {
+    "hosts": []
+  }
+}
