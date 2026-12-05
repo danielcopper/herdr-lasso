@@ -16,9 +16,10 @@
 // typed or a command they ran, "answer" for an answer's text, "output" for
 // what a built-in or shell command wrote, in the order the transcript holds
 // them, and "thinking" (with its length in ms) for a thinking the mod
-// reported, before the answer it led to, or after the row that was last
-// when its turn ended without one. version changes with rows; asked
-// with ?version=<n> while it is still n, the answer leaves rows out. live:
+// reported, before the answer it led to, or, where no saved answer follows
+// it in its turn, after the row that was last when the turn ended or the
+// next one began. version changes with rows; asked with ?version=<n> while
+// it is still n, the answer leaves rows out. live:
 // whether the mod is connected (from its hello until a report goes
 // missing or fails), the session's state (busy, waiting or idle),
 // and the rows of the turn under way that the transcript does not hold yet:
@@ -315,9 +316,9 @@ const isTime = (v) => Number.isFinite(v);
 
 // What the Claude Code mod reported, against the transcript: the blocks of
 // the turn under way (thinking, an answer's text; a tool call only ends the
-// block before it), and the finished thinking kept before the saved row it
-// led to. An answer block counts as saved once the transcript holds an
-// answer of the same text that was not there when its turn began.
+// block before it), and the finished thinking kept. An answer block counts
+// as saved once the transcript holds an answer of the same text that was
+// not there when its turn began.
 class Live {
   constructor() {
     this.connected = false;
@@ -351,8 +352,7 @@ class Live {
     this.turn = { id, known: new Set(rows.filter((r) => r.kind === "answer").map((r) => r.id)), blocks: [] };
   }
 
-  // A turn left behind keeps its thinking after the last row; its answers
-  // that never reached the transcript are dropped.
+  // Answers that never reached the transcript are dropped.
   finish(rows) {
     if (!this.turn) return;
     this.close(this.turn.blocks, this.lastAt);
