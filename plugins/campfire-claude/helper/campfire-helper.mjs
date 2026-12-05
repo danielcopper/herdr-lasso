@@ -320,17 +320,15 @@ const isTime = (v) => Number.isFinite(v);
 // as saved once the transcript holds an answer of the same text that was
 // not there when its turn began.
 class Live {
-  constructor() {
-    this.connected = false;
-    this.status = "idle";
-    this.turn = null;
-    this.kept = [];
-    this.changes = 0;
-    this.counts = { thinking: 0, answer: 0 };
-    this.lastAt = 0;
-    this.seq = 0;
-    this.skipping = false;
-  }
+  connected = false;
+  status = "idle";
+  turn = null;
+  kept = [];
+  changes = 0;
+  counts = { thinking: 0, answer: 0 };
+  lastAt = 0;
+  seq = 0;
+  skipping = false;
 
   numbered(seq) {
     if (!Number.isInteger(seq)) return;
@@ -482,10 +480,14 @@ function serve(transcript, token) {
     const { seq, events } = reportOf(body);
     live.numbered(seq);
     try {
-      for (const e of events) {
-        const needsRows = e?.type === "turn" || e?.type === "text" || e?.type === "thinking";
-        live.take(e, needsRows ? (await saved()).rows : []);
-      }
+      await events.reduce(
+        (before, e) =>
+          before.then(async () => {
+            const needsRows = e?.type === "turn" || e?.type === "text" || e?.type === "thinking";
+            live.take(e, needsRows ? (await saved()).rows : []);
+          }),
+        Promise.resolve(),
+      );
     } catch (e) {
       live.broken();
       throw e;
