@@ -49,7 +49,8 @@ _Avoid_: transcript (that is Claude Code's file), history
 **Thinking** ("Denkt …", "Gedacht"):\
 What the model thought before an answer, as a row, as campfire's settings file says: open while it lasts and then open
 or folded to one line with its duration, or never shown. It exists only live: the helper process keeps each one it was
-told of, before the answer it led to, for as long as it runs; Claude Code's file holds none.\
+told of for as long as it runs, before the answer it led to or, where no saved answer follows it, after the row that was
+last when its turn ended; Claude Code's file holds none.\
 _Avoid_: reasoning
 
 **Live row**:\
