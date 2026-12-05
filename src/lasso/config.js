@@ -3,7 +3,8 @@
 
 import { PAGE, SECTION_TONES, SECTION_TONE_ORDER, foldedName, isObject, isText, textList } from "./shared.js";
 import { viewDefaults } from "./kinds/index.js";
-import { FORM_HEADER_FILE, SETTINGS_FILE, entryByName, readSettings } from "./settings.js";
+import { FORM_HEADER_FILE, SETTINGS_FILE, entryByName } from "./settings.js";
+import { readSettings } from "../../lib/settings.js";
 
 export const START_DEFAULTS = { agent: null, machine: null, message: "", review: "" };
 const START_KEYS = Object.keys(START_DEFAULTS);

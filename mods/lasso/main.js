@@ -507,6 +507,28 @@ export const KINDS = {
 // A view's entry in KINDS (null for a kind it does not have).
 export const kindOf = (view) => KINDS[viewKind(view)] ?? null;
 
+// ==== lib/settings.js ====
+
+// A mod's settings file: the path as the user reads it, and the JSON object
+// it must hold.
+
+export function shownPath(path) {
+  const own = home();
+  return own && path.startsWith(`${own}/`) ? `~${path.slice(own.length)}` : path;
+}
+
+export function readSettings(text, name) {
+  if (text === null || text === undefined) return { settings: {}, errors: [] };
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return { settings: null, errors: [`${name} ist kein gültiges JSON: ${e.message}`] };
+  }
+  const object = raw !== null && typeof raw === "object" && !Array.isArray(raw);
+  return object ? { settings: raw, errors: [] } : { settings: null, errors: [`${name}: Oben muss ein Objekt stehen`] };
+}
+
 // ==== src/lasso/settings.js ====
 
 // The settings file: where it lies, how a path names a value in it and how
@@ -542,17 +564,6 @@ export function valueAt(node, keys, nameKeyAt) {
     node = child(node, key, keys.slice(0, i), nameKeyAt);
   }
   return node;
-}
-
-export function readSettings(text, name) {
-  if (text === null || text === undefined) return { settings: {}, errors: [] };
-  let raw;
-  try {
-    raw = JSON.parse(text);
-  } catch (e) {
-    return { settings: null, errors: [`${name} ist kein gültiges JSON: ${e.message}`] };
-  }
-  return isObject(raw) ? { settings: raw, errors: [] } : { settings: null, errors: [`${name}: Oben muss ein Objekt stehen`] };
 }
 
 const copied = (value) =>
@@ -14359,9 +14370,7 @@ export default class Board extends View {
   }
 
   settingsName() {
-    const file = this.settingsFile();
-    const own = home();
-    return own && file.startsWith(`${own}/`) ? `~${file.slice(own.length)}` : file;
+    return shownPath(this.settingsFile());
   }
 
   // True when the config has views. A file that cannot be read keeps the

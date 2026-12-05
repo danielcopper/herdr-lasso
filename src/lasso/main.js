@@ -233,7 +233,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { appHome, checking, exec, focused, home, layout, nextCommand, notify, panes, props, readTextFile, run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
+import { appHome, checking, exec, focused, layout, nextCommand, notify, panes, props, readTextFile, run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
 import { andJoined, boardLog, cardType, errorText, firstLine, itemKey, itemLabel, lineKey, parentLabel, report, sameItem } from "./shared.js";
 import { hidePath, nameKeyAt, readConfig, startSettings } from "./config.js";
 import { CHANGED_MEANWHILE, FILE_GONE, FORM_HEADER_FILE, sameAtPaths, settingsAfter, settingsFileIn, staleRefusal, valueAt } from "./settings.js";
@@ -263,6 +263,7 @@ import { descriptionFolds, levelParts, lineShows, relatedSections, relatedState,
 import { actionFor, actionName, aimOf, groupAimOf, hintsOf, keyName, keyShown, startName } from "./commands.js";
 import { LINE_PX, keptScroll, restoreScroll, scrollBy, scrollPage, scrollToEnd } from "./scroll.js";
 import { shownDescription, webUrl } from "../../lib/description.js";
+import { shownPath } from "../../lib/settings.js";
 import { followSettingsPage, leaveSettingsPage, rowShown, settingsSituation, sideKey, walkKnobs } from "./ui/settings/index.js";
 import { drawSettingsPage } from "./ui/settings/draw.js";
 import { NOT_STARTED } from "./ui/settings/knobs.js";
@@ -752,9 +753,7 @@ export default class Board extends View {
   }
 
   settingsName() {
-    const file = this.settingsFile();
-    const own = home();
-    return own && file.startsWith(`${own}/`) ? `~${file.slice(own.length)}` : file;
+    return shownPath(this.settingsFile());
   }
 
   // True when the config has views. A file that cannot be read keeps the
