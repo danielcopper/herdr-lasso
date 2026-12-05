@@ -31,14 +31,23 @@ type Engine = {
 // `fetched` says). Its clock is the kit's mocked one, or with `time` that
 // time, which the test moves (the kit settles a running child's session only
 // after a second), and which refuses to answer while `time.fails`.
+type Options = {
+  child?: Child
+  hookEnv?: () => unknown
+  fetched?: (url: string) => unknown
+  time?: { now: number; fails?: boolean }
+  status?: { now: string }
+}
 function session(
   on: On,
   variables: Record<string, string>,
-  child: Child = {},
-  hookEnv: () => unknown = () => ({ value: SESSION_ENV }),
-  fetched: () => unknown = () => ({ value: { status: 200, ok: true, headers: {}, text: '{}' } }),
-  time?: { now: number; fails?: boolean },
-  status: { now: string } = { now: 'idle' },
+  {
+    child = {},
+    hookEnv = () => ({ value: SESSION_ENV }),
+    fetched = () => ({ value: { status: 200, ok: true, headers: {}, text: '{}' } }),
+    time,
+    status = { now: 'idle' },
+  }: Options = {},
 ): Engine {
   const spawned: Spawned[] = []
   const logged: { text: string; to: string }[] = []
@@ -59,7 +68,7 @@ function session(
   on('http.fetch', (_$, e) => {
     const { seq, events } = JSON.parse(String(e.init?.body))
     posted.push({ url: e.url, headers: e.init?.headers, seq, events })
-    return fetched() as never
+    return fetched(e.url) as never
   })
   on('session.state', (_$, e) => {
     status.now = e.status
@@ -259,7 +268,7 @@ test('a compaction starts no further helper process', async ($, on) => {
 })
 
 test('a compaction starts no helper process where the one before has ended either', async ($, on) => {
-  const { spawned, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { exits: { stderr: 'campfire-helper: hc label: no terminal t7\n', code: 1 } })
+  const { spawned, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: { exits: { stderr: 'campfire-helper: hc label: no terminal t7\n', code: 1 } } })
   await $.session.start(start)
   await settle()
   await $.classic.SessionStart({ source: 'compact', session_id: '0b6c1f2e', transcript_path: TRANSCRIPT })
@@ -268,7 +277,7 @@ test('a compaction starts no helper process where the one before has ended eithe
 })
 
 test('/resume of the conversation whose helper process ended with an error starts a new one for it', async ($, on) => {
-  const { spawned, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { exits: { stderr: 'campfire-helper: hc label: no terminal t7\n', code: 1 } })
+  const { spawned, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: { exits: { stderr: 'campfire-helper: hc label: no terminal t7\n', code: 1 } } })
   await $.session.start(start)
   await settle()
   await $.classic.SessionStart({ source: 'resume', session_id: '0b6c1f2e', transcript_path: TRANSCRIPT })
@@ -285,7 +294,7 @@ test('outside a herdr terminal /clear starts no helper process either', async ($
 })
 
 test('where node does not start, the terminal shows one line saying so', async ($, on) => {
-  const { logged, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { refused: 'spawn node ENOENT' })
+  const { logged, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: { refused: 'spawn node ENOENT' } })
   await $.session.start(start)
   await settle()
   const lines = shown(logged)
@@ -304,14 +313,14 @@ test('where the session keeps no transcript, the terminal shows one line saying 
 
 test('where the helper process ends with an error, the terminal shows one line with its exit code and its last words', async ($, on) => {
   const stderr = 'campfire-helper: hc label: no terminal t7\n'
-  const { logged, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { exits: { stderr, code: 1 } })
+  const { logged, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: { exits: { stderr, code: 1 } } })
   await $.session.start(start)
   await settle()
   expect(shown(logged)).toEqual(['campfire-claude: Der Helper-Prozess endete mit Exit-Code 1: campfire-helper: hc label: no terminal t7'])
 })
 
 test('where the session gives no environment for the helper process, the terminal shows one line saying so, and no helper process starts', async ($, on) => {
-  const { spawned, logged, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {}, () => ({ deny: 'x' }))
+  const { spawned, logged, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { hookEnv: () => ({ deny: 'x' }) })
   await $.session.start(start)
   await settle()
   expect(spawned).toEqual([])
@@ -319,7 +328,7 @@ test('where the session gives no environment for the helper process, the termina
 })
 
 test('where a signal ends the helper process, the terminal shows one line with the signal and its last words', async ($, on) => {
-  const { logged, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { exits: { stderr: 'boom\n', code: null, signal: 'SIGKILL' } })
+  const { logged, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: { exits: { stderr: 'boom\n', code: null, signal: 'SIGKILL' } } })
   await $.session.start(start)
   await settle()
   expect(shown(logged)).toEqual(['campfire-claude: Der Helper-Prozess endete durch SIGKILL: boom'])
@@ -328,7 +337,7 @@ test('where a signal ends the helper process, the terminal shows one line with t
 test('a new conversation while the helper process for the one before still waits for its environment starts only the new one', async ($, on) => {
   let release = (): void => {}
   const held = new Promise<void>((resolve) => (release = resolve))
-  const { spawned, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {}, async () => (await held, { value: SESSION_ENV }))
+  const { spawned, settle } = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { hookEnv: async () => (await held, { value: SESSION_ENV }) })
   await $.session.start(start)
   await $.classic.SessionStart({ source: 'fork', session_id: NEXT_SESSION, transcript_path: NEXT_TRANSCRIPT })
   release()
@@ -338,7 +347,7 @@ test('a new conversation while the helper process for the one before still waits
 
 test("the mod reports a turn as it comes to the helper process that named its address on stdout: the session's state, the turn's start and end, the thinking and the answer's text piece by piece, where a tool call starts and a response stops; the answer streams on unchanged", async ($, on) => {
   const time = { now: 0 }
-  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, undefined, time)
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: serving(SAVED_CONVERSATION.address), time })
   const { posted, settle } = engine
   model(on, time)
   await $.session.start(start)
@@ -353,7 +362,7 @@ test("the mod reports a turn as it comes to the helper process that named its ad
 
 test("the mod reports nothing of a sub-agent's turns, and their answers stream on unchanged", async ($, on) => {
   const time = { now: 0 }
-  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, undefined, time)
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: serving(SAVED_CONVERSATION.address), time })
   const { posted, settle } = engine
   model(on, time)
   await $.session.start(start)
@@ -365,7 +374,7 @@ test("the mod reports nothing of a sub-agent's turns, and their answers stream o
 
 test('before a helper process names its address the mod reports nothing, and the answer streams on unchanged', async ($, on) => {
   const time = { now: 0 }
-  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {}, undefined, undefined, time)
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { time })
   const { posted, settle } = engine
   model(on, time)
   await $.session.start(start)
@@ -378,12 +387,16 @@ test('before a helper process names its address the mod reports nothing, and the
 test("a report the helper process refuses or that does not reach it goes to the debug log, and one line in the terminal says so for the whole outage; the next report starts with the session's state anew, and the reports are numbered", async ($, on) => {
   let calls = 0
   const time = { now: 0 }
-  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, () => {
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {
+    child: serving(SAVED_CONVERSATION.address),
+    time,
+    fetched: () => {
     calls++
     if (calls === 2) return { value: { status: 413, ok: false, headers: {}, text: '{"error":"report too large"}' } }
     if (calls === 3) return { deny: 'connection refused' }
     return { value: { status: 200, ok: true, headers: {}, text: '{}' } }
-  }, time)
+    },
+  })
   const { posted, logged, settle } = engine
   model(on, time)
   await $.session.start(start)
@@ -401,7 +414,7 @@ test("a report the helper process refuses or that does not reach it goes to the 
 })
 
 test("the mod's first report names the session's state as it is then, busy where the helper process names its address in a turn", async ($, on) => {
-  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, undefined, { now: 0 }, { now: 'busy' })
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: serving(SAVED_CONVERSATION.address), time: { now: 0 }, status: { now: 'busy' } })
   await $.session.start(start)
   await engine.settle()
   expect(engine.posted.map((p) => p.events)).toEqual([[{ type: 'hello', state: 'busy' }]])
@@ -409,7 +422,7 @@ test("the mod's first report names the session's state as it is then, busy where
 
 test("where the session's clock fails, the turn and its answer go on unchanged, and the reports carry the time last read", async ($, on) => {
   const time = { now: 0, fails: false }
-  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, undefined, time)
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: serving(SAVED_CONVERSATION.address), time })
   model(on, time)
   await $.session.start(start)
   await engine.settle()
@@ -424,7 +437,7 @@ test("where the session's clock fails, the turn and its answer go on unchanged, 
 
 test('once the helper process has ended, the mod reports nothing more, and the answer streams on unchanged', async ($, on) => {
   const time = { now: 0 }
-  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { ...serving(SAVED_CONVERSATION.address), exits: { stderr: 'campfire-helper: the session ended\n', code: 0 } }, undefined, undefined, time)
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: { ...serving(SAVED_CONVERSATION.address), exits: { stderr: 'campfire-helper: the session ended\n', code: 0 } }, time })
   model(on, time)
   await $.session.start(start)
   await engine.settle()
@@ -439,10 +452,13 @@ test('after /clear the reports go to the new helper process alone', async ($, on
   let spawns = 0
   const time = { now: 0 }
   const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {
-    get stdout() {
-      return serving(++spawns === 1 ? SAVED_CONVERSATION.address : OTHER).stdout
+    child: {
+      get stdout() {
+        return serving(++spawns === 1 ? SAVED_CONVERSATION.address : OTHER).stdout
+      },
     },
-  }, undefined, undefined, time)
+    time,
+  })
   const { posted, settle } = engine
   model(on, time)
   await $.session.start(start)
