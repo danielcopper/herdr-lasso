@@ -1,4 +1,4 @@
-import type { EngineInterface, Register, TurnStepChunk } from 'claude-code'
+import type { EngineInterface, ProcessSpawnResult, Register, TurnStepChunk } from 'claude-code'
 
 const helpers = new Set<() => void>()
 let servedTerminal: string | null = null
@@ -21,7 +21,7 @@ let resync: Report | null = null
 let lastAt = 0
 
 const sameBlock = (a: Report | undefined, b: Report): boolean =>
-  a !== undefined && a.type === b.type && a.turn === b.turn && a.step === b.step && a.index === b.index
+  a?.type === b.type && a.turn === b.turn && a.step === b.step && a.index === b.index
 
 function report($: EngineInterface, event: Report): void {
   if (!reportTo) return
@@ -31,27 +31,28 @@ function report($: EngineInterface, event: Report): void {
   void send($)
 }
 
-async function send($: EngineInterface): Promise<void> {
-  if (sending) return
+function send($: EngineInterface): void {
+  if (sending || !pending.length || !reportTo) return
   sending = true
+  void deliver($, reportTo)
+    .finally(() => {
+      sending = false
+    })
+    .then(() => send($))
+}
+
+async function deliver($: EngineInterface, to: Helper): Promise<void> {
+  const events = resync ? [resync, ...pending] : pending
+  pending = []
+  resync = null
+  let failure: string | null = null
   try {
-    while (pending.length && reportTo) {
-      const to = reportTo
-      const events = resync ? [resync, ...pending] : pending
-      pending = []
-      resync = null
-      let failure: string | null = null
-      try {
-        const answer = await $.http.fetch(`${to.url}/live`, { method: 'POST', headers: { [TOKEN_HEADER]: to.token }, body: JSON.stringify({ seq: ++sent, events }) })
-        if (!answer.ok) failure = `HTTP ${answer.status}`
-      } catch (e) {
-        failure = messageOf(e)
-      }
-      if (to === reportTo) await reported($, failure)
-    }
-  } finally {
-    sending = false
+    const answer = await $.http.fetch(`${to.url}/live`, { method: 'POST', headers: { [TOKEN_HEADER]: to.token }, body: JSON.stringify({ seq: ++sent, events }) })
+    if (!answer.ok) failure = `HTTP ${answer.status}`
+  } catch (e) {
+    failure = messageOf(e)
   }
+  if (to === reportTo) await reported($, failure)
 }
 
 async function reported($: EngineInterface, failure: string | null): Promise<void> {
@@ -133,51 +134,84 @@ function serve($: EngineInterface, terminal: string, transcript: string): void {
   void runHelper($, terminal, transcript)
 }
 
-async function runHelper($: EngineInterface, terminal: string, transcript: string): Promise<void> {
-  let stopped = false
-  let child: ReturnType<EngineInterface['process']['spawn']> | null = null
-  const stop = (): void => {
-    stopped = true
-    if (child) void child.return(undefined as never)
+// Iterates as calling next() does: leaving the loop early does not close the stream.
+type Read<C, R> = AsyncIterable<C> & { returned?: R }
+function reading<C, R>(stream: AsyncIterator<C, R>): Read<C, R> {
+  const read: Read<C, R> = {
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        const piece = await stream.next()
+        if (piece.done) read.returned = piece.value
+        return piece
+      },
+    }),
   }
-  helpers.add(stop)
+  return read
+}
+
+async function hookEnvOf($: EngineInterface): Promise<Record<string, string> | null> {
+  try {
+    return { ...(await $.process.hookEnv()) }
+  } catch (e) {
+    $.ui.log(failedToStart('Sitzung lesen', e))
+    return null
+  }
+}
+
+type Child = ReturnType<EngineInterface['process']['spawn']>
+type Output = { ended: ProcessSpawnResult; stderr: string }
+
+async function follow($: EngineInterface, child: Child, serving: (helper: Helper) => void): Promise<Output> {
   let stderr = ''
   let stdout = ''
-  let own: Helper | null = null
-  let ended: { code: number | null; signal: string | null }
-  try {
-    let env: Record<string, string>
-    try {
-      env = { ...(await $.process.hookEnv()) }
-    } catch (e) {
-      $.ui.log(failedToStart('Sitzung lesen', e))
-      return
+  const read = reading(child)
+  for await (const piece of read) {
+    if (piece.stream === 'stderr') {
+      stderr = (stderr + piece.text).slice(-4096)
+      $.ui.log(piece.text, { to: 'debug' })
+      continue
     }
+    stdout += piece.text
+    const lines = stdout.split('\n')
+    stdout = lines.pop() ?? ''
+    for (const line of lines) {
+      const served = SERVING.exec(line)
+      if (served) serving({ url: served[1]!, token: served[2]! })
+      else $.ui.log(line, { to: 'debug' })
+    }
+  }
+  return { ended: read.returned!, stderr }
+}
+
+function sayEnded($: EngineInterface, { ended, stderr }: Output): void {
+  if (ended.code === 0) return
+  const how = ended.code === null ? `durch ${ended.signal ?? 'ein Signal'}` : `mit Exit-Code ${ended.code}`
+  $.ui.log(`campfire-claude: Der Helper-Prozess endete ${how}: ${lastLine(stderr) || 'ohne Ausgabe'}`)
+}
+
+async function runHelper($: EngineInterface, terminal: string, transcript: string): Promise<void> {
+  let stopped = false
+  let child: Child | null = null
+  const stop = (): void => {
+    stopped = true
+    void child?.return(undefined as never)
+  }
+  helpers.add(stop)
+  let own: Helper | null = null
+  const serving = (helper: Helper): void => {
     if (stopped) return
+    own = helper
+    void connect($, helper)
+  }
+  let output: Output
+  try {
+    const env = await hookEnvOf($)
+    if (!env || stopped) return
     child = $.process.spawn({
       argv: ['node', `${$.plugin.root}/helper/campfire-helper.mjs`, '--terminal', terminal, '--transcript', transcript],
       env,
     })
-    for (;;) {
-      const piece = await child.next()
-      if (piece.done) {
-        ended = piece.value
-        break
-      }
-      if (piece.value.stream === 'stderr') {
-        stderr = (stderr + piece.value.text).slice(-4096)
-        $.ui.log(piece.value.text, { to: 'debug' })
-        continue
-      }
-      stdout += piece.value.text
-      const lines = stdout.split('\n')
-      stdout = lines.pop() ?? ''
-      for (const line of lines) {
-        const serving = SERVING.exec(line)
-        if (!serving) $.ui.log(line, { to: 'debug' })
-        else if (!stopped) void connect($, (own = { url: serving[1]!, token: serving[2]! }))
-      }
-    }
+    output = await follow($, child, serving)
   } catch (e) {
     if (!stopped) $.ui.log(failedToStart('node ausführen', e))
     return
@@ -186,9 +220,7 @@ async function runHelper($: EngineInterface, terminal: string, transcript: strin
     if (reportTo === own) reportTo = null
     if (!stopped && servedTranscript === transcript) servedTranscript = null
   }
-  if (stopped || ended.code === 0) return
-  const how = ended.code === null ? `durch ${ended.signal ?? 'ein Signal'}` : `mit Exit-Code ${ended.code}`
-  $.ui.log(`campfire-claude: Der Helper-Prozess endete ${how}: ${lastLine(stderr) || 'ohne Ausgabe'}`)
+  if (!stopped) sayEnded($, output)
 }
 
 export const register: Register = (on) => {
@@ -232,12 +264,12 @@ export const register: Register = (on) => {
   on('turn.step', async function* ($, e, next) {
     const stream = next(e)
     if (e.agentId !== undefined || !reportTo) return yield* stream
-    for (;;) {
-      const piece = await stream.next()
-      if (piece.done) return piece.value
-      reportChunk($, e.turnId, e.index, piece.value, await now($))
-      yield piece.value
+    const read = reading(stream)
+    for await (const chunk of read) {
+      reportChunk($, e.turnId, e.index, chunk, await now($))
+      yield chunk
     }
+    return read.returned!
   })
 
   on('turn.complete', async ($, e, next) => {
