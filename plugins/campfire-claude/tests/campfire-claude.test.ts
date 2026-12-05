@@ -413,6 +413,24 @@ test("a report the helper process refuses or that does not reach it goes to the 
   expect(posted.slice(4).flatMap((p) => p.events).some((e) => e.type === 'hello')).toBe(false)
 })
 
+test('a later outage, after the helper process took a report again, gets a line of its own in the terminal', async ($, on) => {
+  let down = false
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {
+    child: serving(SAVED_CONVERSATION.address),
+    time: { now: 0 },
+    fetched: () => ({ value: down ? { status: 503, ok: false, headers: {}, text: '{}' } : { status: 200, ok: true, headers: {}, text: '{}' } }),
+  })
+  await $.session.start(start)
+  await engine.settle()
+  for (const [status, failing] of [['busy', true], ['idle', false], ['busy', true]] as const) {
+    down = failing
+    await $.session.state({ status })
+    await engine.settle()
+  }
+  const line = 'campfire-claude: Der Chat bekommt keine Live-Updates (HTTP 503); er zeigt den gespeicherten Stand.'
+  expect(shown(engine.logged)).toEqual([line, line])
+})
+
 test("the mod's first report names the session's state as it is then, busy where the helper process names its address in a turn", async ($, on) => {
   const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: serving(SAVED_CONVERSATION.address), time: { now: 0 }, status: { now: 'busy' } })
   await $.session.start(start)
@@ -421,17 +439,18 @@ test("the mod's first report names the session's state as it is then, busy where
 })
 
 test("where the session's clock fails, the turn and its answer go on unchanged, and the reports carry the time last read", async ($, on) => {
-  const time = { now: 0, fails: false }
+  const time = { now: 5000, fails: false }
   const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { child: serving(SAVED_CONVERSATION.address), time })
   model(on, time)
   await $.session.start(start)
   await engine.settle()
+  await $.turn.start({ text: 'Erst einmal.', turnId: 'turn-0' })
   time.fails = true
   const steps = await liveTurn($, engine, time)
   expect(steps).toEqual(LIVE_ANSWER.steps.map((s, index) => ({ chunks: s.chunks.map((c) => c.chunk), result: { turnId: LIVE_ANSWER.turn, index, ...s.result } })))
-  const timed = reported(engine.posted).filter((e) => 'at' in e)
+  const timed = reported(engine.posted).filter((e) => 'at' in e && e.turn === LIVE_ANSWER.turn)
   expect(timed.map((e) => e.type)).toEqual(LIVE_ANSWER.reported.filter((e) => 'at' in e).map((e) => e.type))
-  expect(new Set(timed.map((e) => e.at)).size).toBe(1)
+  expect([...new Set(timed.map((e) => e.at))]).toEqual([5000])
   expect(engine.logged.some((l) => l.to === 'debug' && l.text.includes('clock gone'))).toBe(true)
 })
 
@@ -470,4 +489,36 @@ test('after /clear the reports go to the new helper process alone', async ($, on
   await liveTurn($, engine, time)
   expect(posted.slice(before).every((p) => p.url === 'http://127.0.0.1:43124/live')).toBe(true)
   expect(reported(posted.slice(before))).toEqual(LIVE_ANSWER.reported.slice(1))
+  const toNew = posted.filter((p) => p.url === 'http://127.0.0.1:43124/live')
+  expect(toNew.map((p) => p.seq)).toEqual(toNew.map((_, i) => i + 1))
+})
+
+test('a report to the helper process before /clear that fails only after it says nothing in the terminal, and the reports to the new one start as they would', async ($, on) => {
+  const OTHER = 'http://127.0.0.1:43124#fedcba9876543210fedcba9876543210'
+  let spawns = 0
+  let release = (): void => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {
+    child: {
+      get stdout() {
+        return serving(++spawns === 1 ? SAVED_CONVERSATION.address : OTHER).stdout
+      },
+    },
+    time: { now: 0 },
+    fetched: async (url) => {
+      if (url.startsWith('http://127.0.0.1:43124/')) return { value: { status: 200, ok: true, headers: {}, text: '{}' } }
+      await held
+      return { deny: 'connection refused' }
+    },
+  })
+  const { posted, logged, settle } = engine
+  await $.session.start(start)
+  await settle()
+  await $.session.end({ reason: 'clear', sessionId: '0b6c1f2e', resume: {} } as never)
+  await $.classic.SessionStart({ source: 'clear', session_id: NEXT_SESSION, transcript_path: NEXT_TRANSCRIPT })
+  await settle()
+  release()
+  await settle()
+  expect(shown(logged)).toEqual([])
+  expect(posted.filter((p) => p.url === 'http://127.0.0.1:43124/live').map((p) => [p.seq, p.events])).toEqual([[1, [{ type: 'hello', state: 'idle' }]]])
 })
