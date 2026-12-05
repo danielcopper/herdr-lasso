@@ -158,6 +158,7 @@ export default class Campfire extends View {
   }
 
   update({ rows, dropped, version, live }, cx) {
+    if (!rows && version === this.version && JSON.stringify(live) === JSON.stringify(this.live)) return;
     if (rows) {
       this.saved = rows;
       this.savedDropped = dropped;
@@ -165,7 +166,7 @@ export default class Campfire extends View {
     this.version = version;
     this.live = live;
     this.takeRows();
-    if (this.follow) this.scroll.scroll_to_bottom();
+    this.keepAtEnd();
     cx.notify();
   }
 
@@ -217,9 +218,17 @@ export default class Campfire extends View {
 
   trackFollow() {
     const at = this.scroll.offset().y;
-    if (at < this.lastOffset - 4) this.follow = false;
-    else if (at + this.scroll.viewport_size().height >= this.scroll.content_size().height - 2) this.follow = true;
+    if (at + this.scroll.viewport_size().height >= this.scroll.content_size().height - 2) this.follow = true;
+    else if (at < this.lastOffset - 4) this.follow = false;
     this.lastOffset = at;
+  }
+
+  keepAtEnd() {
+    this.trackFollow();
+    if (!this.follow) return;
+    this.scroll.scroll_to_bottom();
+    // The request runs before the next frame: an offset above this end after it is the reader's own scrolling.
+    this.lastOffset = Math.max(this.lastOffset, this.scroll.content_size().height - this.scroll.viewport_size().height);
   }
 
   resize(size, cx) {
@@ -242,7 +251,7 @@ export default class Campfire extends View {
     if (key in this.heights || agreed || count >= MEASURE_REPORTS) {
       this.heights[key] = height;
       this.lastHeight[row.id] = height;
-      if (this.follow) this.scroll.scroll_to_bottom();
+      this.keepAtEnd();
     }
     cx.notify();
   }

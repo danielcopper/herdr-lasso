@@ -69,7 +69,10 @@ function fakeHost({ props = { terminal: SAVED_CONVERSATION.terminal }, terminal 
       offset: () => ({ x: 0, y: host.scroll.y }),
       viewport_size: () => ({ width: 0, height: host.scroll.viewport }),
       content_size: () => ({ width: 0, height: host.scroll.content }),
-      scroll_to_bottom: () => host.scrolledToBottom++,
+      scroll_to_bottom: () => {
+        host.scrolledToBottom++;
+        host.scroll.y = Math.max(0, host.scroll.content - host.scroll.viewport);
+      },
     }),
   };
   host.answer = async (result) => {
@@ -569,25 +572,40 @@ test("text that arrives in pieces appears piece by piece, and ends as the row th
   assert.deepEqual(measuring(tree).map(rowIdOf), [], "the saved row takes the live row's height");
 });
 
-test("the list stays at its end while text arrives, stops following once it is scrolled up, and follows again back at its end", async () => {
+test("the list stays at its end while text arrives, stops following once it is scrolled up, before the next piece too, and follows again back at its end", async () => {
   const live = await liveChat();
   const { view, cx, host } = live;
   measureAll(view, cx, () => 40);
+  Object.assign(host.scroll, { viewport: 500, content: 2000 });
   let before = host.scrolledToBottom;
   await polled(live, writing("Ja: "));
   assert.ok(host.scrolledToBottom > before, "kept at its end as a piece arrives");
-  measureAll(view, cx, () => 40);
-  Object.assign(host.scroll, { y: 1500, viewport: 500, content: 2000 });
-  await polled(live, writing(ANSWERED.slice(0, 10)), false);
-  host.scroll.y = 1000;
+  assert.equal(host.scroll.y, 1500);
   before = host.scrolledToBottom;
-  await polled(live, writing(ANSWERED.slice(0, 20)), false);
-  await polled(live, writing(ANSWERED));
+  await polled(live, writing("Ja: "));
+  assert.equal(host.scrolledToBottom, before, "an answer that changes nothing leaves the list alone");
+  host.scroll.y = 1000;
+  await polled(live, writing(ANSWERED.slice(0, 20)));
   measureAll(view, cx, () => 60);
+  await polled(live, writing(ANSWERED));
   assert.equal(host.scrolledToBottom, before, "left where it was scrolled to");
+  assert.equal(host.scroll.y, 1000);
   host.scroll.y = 1500;
-  await polled(live, LIVE_ANSWER.served.written, false);
+  await polled(live, LIVE_ANSWER.served.written);
   assert.ok(host.scrolledToBottom > before, "follows again at its end");
+});
+
+test("at its end, the list keeps following when what it holds gets shorter, as when the working line goes", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  measureAll(view, cx, () => 40);
+  Object.assign(host.scroll, { viewport: 500, content: 2000 });
+  await polled(live, writing("Ja: "));
+  assert.equal(host.scroll.y, 1500);
+  Object.assign(host.scroll, { y: 1464, content: 1964 });
+  const before = host.scrolledToBottom;
+  await polled(live, writing(ANSWERED));
+  assert.ok(host.scrolledToBottom > before);
 });
 
 test('a thinking streams open, then folds to one line with its duration, by default and with "folds"; a click opens it, another folds it again', async () => {
