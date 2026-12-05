@@ -237,6 +237,14 @@ import { View, div, svg } from "gpui-kit";
 import { Input, InputState, Popup, ScrollHandle, TextView, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, focused, home, knownAgents, layout, machines, nextCommand, notify, panes, props, readTextFile, run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
 
+// ==== lib/text.js ====
+
+const lastJoined = (texts, word) => (texts.length > 1 ? `${texts.slice(0, -1).join(", ")} ${word} ${texts.at(-1)}` : texts.join(""));
+
+export const firstLine = (text) => String(text ?? "").trim().split("\n")[0];
+export const andJoined = (texts) => lastJoined(texts, "und");
+export const orJoined = (texts) => lastJoined(texts, "oder");
+
 // ==== src/lasso/shared.js ====
 
 // What the board's modules share: its names, its error and how one is
@@ -289,7 +297,6 @@ export const noItemsText = (filter, where = "") =>
 export const unreadableOrder = (view, names) =>
   names.map((n) => `Ansicht „${view.name}“ sortiert oder gruppiert nach „${n}“, einem Feld, das das Board nicht liest: es ordnet ohne`);
 
-export const firstLine = (text) => String(text ?? "").trim().split("\n")[0];
 export const lastLine = (text) => String(text ?? "").trim().split("\n").at(-1);
 
 export function jsonOrNull(text) {
@@ -327,8 +334,6 @@ export function itemKey(item) {
 export const foldedName = (name) => name.toLowerCase();
 
 export const repoShortName = (key) => key.split("/").pop();
-
-export const andJoined = (texts) => (texts.length > 1 ? `${texts.slice(0, -1).join(", ")} und ${texts.at(-1)}` : texts.join(""));
 
 export const itemLabel = (item) => itemKey(item) ?? "Entwurf";
 
@@ -507,6 +512,33 @@ export const KINDS = {
 // A view's entry in KINDS (null for a kind it does not have).
 export const kindOf = (view) => KINDS[viewKind(view)] ?? null;
 
+// ==== lib/settings.js ====
+
+// No import of herdr: scripts/check-private.mjs loads lasso's config.js, and
+// with it this module, in plain node.
+
+export const settingsFileOf = (appHome, folder) => `${appHome}/${folder}/settings.json`;
+
+export function shownPath(path, own) {
+  return own && path.startsWith(`${own}/`) ? `~${path.slice(own.length)}` : path;
+}
+
+export const unreadableFile = (name, error) => `${name} ließ sich nicht lesen: ${error}`;
+
+export const readSettingsFile = (readTextFile, path) => readTextFile(path).then((text) => ({ text }), (e) => ({ error: firstLine(e?.message ?? e) }));
+
+export function readSettings(text, name) {
+  if (text === null || text === undefined) return { settings: {}, errors: [] };
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return { settings: null, errors: [`${name} ist kein gültiges JSON: ${e.message}`] };
+  }
+  const object = raw !== null && typeof raw === "object" && !Array.isArray(raw);
+  return object ? { settings: raw, errors: [] } : { settings: null, errors: [`${name}: Oben muss ein Objekt stehen`] };
+}
+
 // ==== src/lasso/settings.js ====
 
 // The settings file: where it lies, how a path names a value in it and how
@@ -516,7 +548,7 @@ export const kindOf = (view) => KINDS[viewKind(view)] ?? null;
 // each function that walks a path takes.
 
 export const SETTINGS_FILE = `${MOD}/settings.json`;
-export const settingsFileIn = (appHome) => `${appHome}/${SETTINGS_FILE}`;
+export const settingsFileIn = (appHome) => settingsFileOf(appHome, MOD);
 // Users have the built main.js, which carries src/lasso/main.js's header.
 export const FORM_HEADER_FILE = `~/.config/herdr-app/mods/${MOD}/main.js`;
 
@@ -542,17 +574,6 @@ export function valueAt(node, keys, nameKeyAt) {
     node = child(node, key, keys.slice(0, i), nameKeyAt);
   }
   return node;
-}
-
-export function readSettings(text, name) {
-  if (text === null || text === undefined) return { settings: {}, errors: [] };
-  let raw;
-  try {
-    raw = JSON.parse(text);
-  } catch (e) {
-    return { settings: null, errors: [`${name} ist kein gültiges JSON: ${e.message}`] };
-  }
-  return isObject(raw) ? { settings: raw, errors: [] } : { settings: null, errors: [`${name}: Oben muss ein Objekt stehen`] };
 }
 
 const copied = (value) =>
@@ -685,7 +706,7 @@ const FULL_REPO = /^[^/\s]+\/[^/\s]+$/;
 
 // A list section's keys, and the tones it may take, as an error names them.
 const SECTION_KEYS = ["name", "query", "tone"];
-const TONE_NAMES = Object.keys(SECTION_TONES).map((n) => `"${n}"`).join(", ").replace(/, ([^,]+)$/, " oder $1");
+const TONE_NAMES = orJoined(Object.keys(SECTION_TONES).map((n) => `"${n}"`));
 
 const hideReposProblems = (list) =>
   (list === undefined || (textList(list) && list.every((r) => FULL_REPO.test(r))) ? [] : ["„hideRepos“ ist eine Liste von Repos mit Besitzer, etwa [\"owner/repo\"]"]);
@@ -14359,9 +14380,7 @@ export default class Board extends View {
   }
 
   settingsName() {
-    const file = this.settingsFile();
-    const own = home();
-    return own && file.startsWith(`${own}/`) ? `~${file.slice(own.length)}` : file;
+    return shownPath(this.settingsFile(), home());
   }
 
   // True when the config has views. A file that cannot be read keeps the
@@ -14370,7 +14389,7 @@ export default class Board extends View {
     const c = this.configState;
     const read = c.settingsRead;
     if ("error" in read) {
-      this.configErrors = [`${this.settingsName()} ließ sich nicht lesen: ${read.error}`];
+      this.configErrors = [unreadableFile(this.settingsName(), read.error)];
       c.missing = false;
       return Boolean(this.config);
     }
@@ -14422,10 +14441,7 @@ export default class Board extends View {
   }
 
   async readSettingsFile() {
-    this.configState.settingsRead = await readTextFile(this.settingsFile()).then(
-      (text) => ({ text }),
-      (e) => ({ error: firstLine(e?.message ?? e) }),
-    );
+    this.configState.settingsRead = await readSettingsFile(readTextFile, this.settingsFile());
   }
 
   fileValue(path) {
@@ -14471,7 +14487,7 @@ export default class Board extends View {
     const c = this.configState;
     const read = c.settingsRead;
     if (!read) return { why: `${name} ist noch nicht gelesen` };
-    if ("error" in read) return { why: `${name} ließ sich nicht lesen: ${read.error}` };
+    if ("error" in read) return { why: unreadableFile(name, read.error) };
     const after = settingsAfter(read.text, changes, name, nameKeyAt);
     if (after.error) return strict ? { refused: [after.error] } : { why: after.error };
     if (!strict) return { text: after.text };

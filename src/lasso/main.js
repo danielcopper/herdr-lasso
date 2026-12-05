@@ -234,7 +234,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { appHome, checking, exec, focused, home, layout, nextCommand, notify, panes, props, readTextFile, run, settings, spaces, terminals, theme, writeTextFile } from "herdr";
-import { andJoined, boardLog, cardType, errorText, firstLine, itemKey, itemLabel, lineKey, parentLabel, report, sameItem } from "./shared.js";
+import { boardLog, cardType, errorText, itemKey, itemLabel, lineKey, parentLabel, report, sameItem } from "./shared.js";
+import { andJoined, firstLine } from "../../lib/text.js";
 import { hidePath, nameKeyAt, readConfig, startSettings } from "./config.js";
 import { CHANGED_MEANWHILE, FILE_GONE, FORM_HEADER_FILE, sameAtPaths, settingsAfter, settingsFileIn, staleRefusal, valueAt } from "./settings.js";
 import { hiddenColumns, hiddenKey, isDue, overruledHidden, pendingMoves, sameNames, storedHiddenMoves, withHidden } from "./kinds/board.js";
@@ -263,6 +264,7 @@ import { descriptionFolds, levelParts, lineShows, relatedSections, relatedState,
 import { actionFor, actionName, aimOf, groupAimOf, hintsOf, keyName, keyShown, startName } from "./commands.js";
 import { LINE_PX, keptScroll, restoreScroll, scrollBy, scrollPage, scrollToEnd } from "./scroll.js";
 import { shownDescription, webUrl } from "../../lib/description.js";
+import { readSettingsFile, shownPath, unreadableFile } from "../../lib/settings.js";
 import { followSettingsPage, leaveSettingsPage, rowShown, settingsSituation, sideKey, walkKnobs } from "./ui/settings/index.js";
 import { drawSettingsPage } from "./ui/settings/draw.js";
 import { NOT_STARTED } from "./ui/settings/knobs.js";
@@ -285,6 +287,8 @@ export * from "./commands.js";
 export * from "./related.js";
 export * from "../../lib/description.js";
 export * from "../../lib/zoom.js";
+export * from "../../lib/settings.js";
+export * from "../../lib/text.js";
 export * from "./scroll.js";
 export * from "./sources/github.js";
 export * from "./sources/github-search.js";
@@ -752,9 +756,7 @@ export default class Board extends View {
   }
 
   settingsName() {
-    const file = this.settingsFile();
-    const own = home();
-    return own && file.startsWith(`${own}/`) ? `~${file.slice(own.length)}` : file;
+    return shownPath(this.settingsFile(), home());
   }
 
   // True when the config has views. A file that cannot be read keeps the
@@ -763,7 +765,7 @@ export default class Board extends View {
     const c = this.configState;
     const read = c.settingsRead;
     if ("error" in read) {
-      this.configErrors = [`${this.settingsName()} ließ sich nicht lesen: ${read.error}`];
+      this.configErrors = [unreadableFile(this.settingsName(), read.error)];
       c.missing = false;
       return Boolean(this.config);
     }
@@ -815,10 +817,7 @@ export default class Board extends View {
   }
 
   async readSettingsFile() {
-    this.configState.settingsRead = await readTextFile(this.settingsFile()).then(
-      (text) => ({ text }),
-      (e) => ({ error: firstLine(e?.message ?? e) }),
-    );
+    this.configState.settingsRead = await readSettingsFile(readTextFile, this.settingsFile());
   }
 
   fileValue(path) {
@@ -864,7 +863,7 @@ export default class Board extends View {
     const c = this.configState;
     const read = c.settingsRead;
     if (!read) return { why: `${name} ist noch nicht gelesen` };
-    if ("error" in read) return { why: `${name} ließ sich nicht lesen: ${read.error}` };
+    if ("error" in read) return { why: unreadableFile(name, read.error) };
     const after = settingsAfter(read.text, changes, name, nameKeyAt);
     if (after.error) return strict ? { refused: [after.error] } : { why: after.error };
     if (!strict) return { text: after.text };

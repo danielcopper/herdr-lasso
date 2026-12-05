@@ -3,7 +3,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { knownAgents, layout, notify, panes, spaces } from "herdr";
-import { COPPER_HUES, MOD, andJoined, cardType, firstLine } from "../shared.js";
+import { COPPER_HUES, MOD, cardType } from "../shared.js";
+import { andJoined, firstLine } from "../../../lib/text.js";
 import { AGENT_STATUS, placed } from "../sessions.js";
 import { layers } from "./layer.js";
 import { NOTE_TONES, chipBg, headBg, hueTone, namedTone, selectedBg, tint, toneColor, typeLineTone, typeTone } from "./tones.js";

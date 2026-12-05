@@ -3,7 +3,8 @@
 // on its machine.
 
 import { exec } from "herdr";
-import { BoardError, boardLog, failure, firstLine, lastLine, readMemo } from "./shared.js";
+import { BoardError, boardLog, failure, lastLine, readMemo } from "./shared.js";
+import { firstLine } from "../../lib/text.js";
 
 // How long gh may take, az (an az run starts Python, and most ask Azure a
 // few times) and sh.

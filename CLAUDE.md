@@ -48,9 +48,10 @@ opened by `> [!NOTE]` / `> Added by the maintainer.`
   `settings.js` the settings file; `contexts.js` the top bar; `kinds/` what each view kind holds; `sources/` GitHub and
   Azure; `actions/` the writes and the start; `ui/` drawing: `shapes/` per view kind, `modals/` the dialogs, `settings/`
   the settings page); `mods/lasso/` its mod folder; `tests/lasso/lasso.test.mjs` with its sample answers in
-  `tests/lasso/fixtures/`. campfire's: `src/campfire/`, `tests/campfire/`; campfire-claude's: `plugins/campfire-claude/`
-  (`hooks/register.ts`, `helper/campfire-helper.mjs`, its own `tests/*.test.ts` and `tests/sequences/`),
-  `tests/campfire-claude/` for the helper.
+  `tests/lasso/fixtures/`. campfire's: `src/campfire/`, `tests/campfire/`, its fire `scripts/campfire-fire.mjs` with
+  `tests/campfire-fire.test.mjs`; campfire-claude's: `plugins/campfire-claude/` (`hooks/register.ts`,
+  `helper/campfire-helper.mjs`, its own `tests/*.test.ts` and `tests/sequences/`), `tests/campfire-claude/` for the
+  helper.
 - **Colors**: README, "Develop". The theme files are in `lib/themes/`; theme code moves to `lib/` when a second mod
   needs it.
 - **The build** concatenates a mod's modules, and the `lib/` modules it imports, without a bundler, under the rules the

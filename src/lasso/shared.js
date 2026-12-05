@@ -2,7 +2,7 @@
 // shown, its lines for herdr's log, small checks and text helpers, an
 // item's key, type and order, and labels for times.
 
-
+import { firstLine } from "../../lib/text.js";
 
 export const MOD = "lasso";
 
@@ -50,7 +50,6 @@ export const noItemsText = (filter, where = "") =>
 export const unreadableOrder = (view, names) =>
   names.map((n) => `Ansicht „${view.name}“ sortiert oder gruppiert nach „${n}“, einem Feld, das das Board nicht liest: es ordnet ohne`);
 
-export const firstLine = (text) => String(text ?? "").trim().split("\n")[0];
 export const lastLine = (text) => String(text ?? "").trim().split("\n").at(-1);
 
 export function jsonOrNull(text) {
@@ -88,8 +87,6 @@ export function itemKey(item) {
 export const foldedName = (name) => name.toLowerCase();
 
 export const repoShortName = (key) => key.split("/").pop();
-
-export const andJoined = (texts) => (texts.length > 1 ? `${texts.slice(0, -1).join(", ")} und ${texts.at(-1)}` : texts.join(""));
 
 export const itemLabel = (item) => itemKey(item) ?? "Entwurf";
 

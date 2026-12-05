@@ -515,6 +515,7 @@ test("check-private's command checks the repository it lies in, wherever it is r
         mkdirSync(join(own.dir, "scripts"));
         copyFileSync(SCRIPT, join(own.dir, "scripts/check-private.mjs"));
         cpSync(resolve(here, "../src/lasso"), join(own.dir, "src/lasso"), { recursive: true });
+        cpSync(resolve(here, "../lib"), join(own.dir, "lib"), { recursive: true });
         const env = { ...process.env, HOME: home };
         delete env.CHECK_PRIVATE_REPO;
         const r = spawnSync(process.execPath, [QUIET, join(own.dir, "scripts/check-private.mjs")], { cwd: other.dir, encoding: "utf8", env });

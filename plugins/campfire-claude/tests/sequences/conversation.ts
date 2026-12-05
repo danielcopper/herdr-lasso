@@ -1,10 +1,22 @@
-// A session's saved conversation, as each part of campfire sees it: the
-// session file the helper process reads (`session`, one object per line, in
-// the shapes Claude Code 2.1.336 writes, with made-up text), the terminal the
-// session runs in, the label the helper names itself in (a sample of its value
-// in `address`, every value's shape in `addressShape`), the header its token
-// goes in, the path it serves, and what it serves the chat (`conversation`).
-// Which tests take what: GLOSSARY.md, "Recorded sequence".
+// The recorded sequences of campfire, as each part sees them; which tests
+// take them: GLOSSARY.md, "Recorded sequence".
+//
+// SAVED_CONVERSATION, a session's saved conversation: the session file the
+// helper process reads (`session`, one object per line, in the shapes Claude
+// Code 2.1.336 writes, with made-up text), the terminal the session runs in,
+// the label the helper names itself in (a sample of its value in `address`,
+// every value's shape in `addressShape`), the header its token goes in, the
+// path it serves, and what it serves the chat before the Claude Code mod has
+// reported (`conversation`).
+//
+// LIVE_ANSWER, a turn of that session as it happens: the chunks of the
+// model's two responses as the Claude Code mod reads them (`steps`, each
+// chunk at a time of the session's clock), the session's state and the
+// turn's start and end around them, what the mod reports to the helper
+// process for them (`reported`, consecutive pieces of one block as one),
+// the session file before and after the answer was saved, and what the
+// helper serves the chat once it has the first `points.thinking`, the first
+// `points.writing` and all reports (`served`).
 
 const SESSION_ID = "0b6c1f2e-5a4d-4c3b-9e8f-7a6b5c4d3e2f";
 const base = (uuid: string, parentUuid: string | null) => ({
@@ -120,6 +132,7 @@ export const SAVED_CONVERSATION = {
     { type: "last-prompt", lastPrompt: THANKS, leafUuid: "b2", sessionId: SESSION_ID },
   ],
   conversation: {
+    version: 1,
     rows: [
       { id: "u1", kind: "user", text: ASK },
       { id: "a2", kind: "answer", text: FOUND },
@@ -134,5 +147,103 @@ export const SAVED_CONVERSATION = {
       { id: "b1", kind: "user", text: "! npm test -- --grep parseDuration" },
       { id: "b2", kind: "output", text: ["```", "✔ parseDuration(\"2h\")", "✔ parseDuration(\"90m\")", "", "2 passing", WARNED, "```"].join("\n") },
     ],
+    live: { connected: false, state: "idle", rows: [] },
+  },
+};
+
+const TURN = "turn-7f3a";
+const FOLLOW_UP = "Und für Minuten?";
+const LOOKED = "Ich lese erst die Funktion.";
+const MISSING = "Minuten fehlen noch.";
+const ANSWER = "Ja: `parseDuration(\"90m\")` ergibt **5400** Sekunden.";
+const READ = { file_path: "/home/sample-user/Repos/tender/src/time.js" };
+const THOUGHT = [{ type: "thinking", thinking: "", signature: "sig" }];
+
+const asked = [...SAVED_CONVERSATION.session, typed("u3", "b2", FOLLOW_UP)];
+const askedRows = [...SAVED_CONVERSATION.conversation.rows, { id: "u3", kind: "user", text: FOLLOW_UP }];
+
+export const LIVE_ANSWER = {
+  turn: TURN,
+  busyAt: 400,
+  startAt: 500,
+  steps: [
+    {
+      chunks: [
+        { at: 1000, chunk: { kind: "thinking", index: 0, text: "Ich lese erst " } },
+        { at: 1033, chunk: { kind: "thinking", index: 0, text: "die Funktion." } },
+        { at: 4000, chunk: { kind: "tool", index: 1, id: "toolu_2", name: "Read" } },
+        { at: 4010, chunk: { kind: "input", index: 1, json: JSON.stringify(READ) } },
+        { at: 4100, chunk: { kind: "stop", stopReason: "tool_use", usage: null } },
+      ],
+      result: { answer: "", toolUses: [{ name: "Read", input: READ }], stopReason: "tool_use", usage: null },
+    },
+    {
+      chunks: [
+        { at: 6000, chunk: { kind: "thinking", index: 0, text: MISSING } },
+        { at: 15000, chunk: { kind: "text", index: 1, text: "Ja: " } },
+        { at: 15033, chunk: { kind: "text", index: 1, text: ANSWER.slice("Ja: ".length) } },
+        { at: 15100, chunk: { kind: "stop", stopReason: "end_turn", usage: null } },
+      ],
+      result: { answer: ANSWER, toolUses: [], stopReason: "end_turn", usage: null },
+    },
+  ],
+  endAt: 15200,
+  reported: [
+    { type: "hello", state: "idle" },
+    { type: "state", state: "busy" },
+    { type: "turn", turn: TURN, at: 500 },
+    { type: "thinking", turn: TURN, step: 0, index: 0, text: LOOKED, at: 1000 },
+    { type: "tool", turn: TURN, step: 0, index: 1, at: 4000 },
+    { type: "stop", turn: TURN, step: 0, at: 4100 },
+    { type: "thinking", turn: TURN, step: 1, index: 0, text: MISSING, at: 6000 },
+    { type: "text", turn: TURN, step: 1, index: 1, text: ANSWER, at: 15000 },
+    { type: "stop", turn: TURN, step: 1, at: 15100 },
+    { type: "end", turn: TURN, at: 15200 },
+    { type: "state", state: "idle" },
+  ],
+  points: { thinking: 4, writing: 8 },
+  session: {
+    asked,
+    written: [
+      ...asked,
+      assistant("a6", "u3", THOUGHT),
+      assistant("a7", "a6", [{ type: "tool_use", id: "toolu_2", name: "Read", input: READ }]),
+      {
+        ...base("r2", "a7"), type: "user", sourceToolAssistantUUID: "a7", toolUseResult: { type: "text" },
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_2", content: "export function parseDuration() {}" }] },
+      },
+      assistant("a8", "r2", THOUGHT),
+      assistant("a9", "a8", [{ type: "text", text: ANSWER }]),
+    ],
+  },
+  served: {
+    thinking: {
+      version: 1,
+      rows: askedRows,
+      live: { connected: true, state: "busy", rows: [{ id: "thinking-1", kind: "thinking", text: LOOKED }] },
+    },
+    writing: {
+      version: 1,
+      rows: askedRows,
+      live: {
+        connected: true,
+        state: "busy",
+        rows: [
+          { id: "thinking-1", kind: "thinking", text: LOOKED, ms: 3000 },
+          { id: "thinking-2", kind: "thinking", text: MISSING, ms: 9000 },
+          { id: "answer-1", kind: "answer", text: ANSWER },
+        ],
+      },
+    },
+    written: {
+      version: 2,
+      rows: [
+        ...askedRows,
+        { id: "thinking-1", kind: "thinking", text: LOOKED, ms: 3000 },
+        { id: "thinking-2", kind: "thinking", text: MISSING, ms: 9000 },
+        { id: "a9", kind: "answer", text: ANSWER },
+      ],
+      live: { connected: true, state: "idle", rows: [] },
+    },
   },
 };

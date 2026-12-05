@@ -2,18 +2,34 @@
 // Usage: campfire-helper.mjs --terminal <t7> --transcript <session.jsonl>
 //   CLAUDE_PID, when set, is the session's process: the helper ends with it.
 //
-// Listens on 127.0.0.1 and names itself in the terminal's label as
-// http://127.0.0.1:<port>#<token>. GET /conversation with the token in the
-// x-campfire-token header answers { rows: [{ id, kind, text }] }, kind "user"
-// for a message the person typed or a command they ran, "answer" for an
-// answer's text and "output" for what a built-in or shell command wrote, in
-// the order the transcript holds them; where it cannot read the transcript,
-// 500 { error }, the error also on stderr.
+// Listens on 127.0.0.1 and names itself in the terminal's label, and on
+// stdout as "campfire-helper: serving <address>", as
+// http://127.0.0.1:<port>#<token>; every request carries the token in the
+// x-campfire-token header.
+//
+// POST /live takes { seq, events: [...] }, what the Claude Code mod reports
+// of the session as it happens (plugins/campfire-claude/hooks/register.ts),
+// its reports numbered from 1.
+//
+// GET /conversation answers { version, rows: [{ id, kind, text }], live:
+// { connected, state, rows } }. rows: kind "user" for a message the person
+// typed or a command they ran, "answer" for an answer's text, "output" for
+// what a built-in or shell command wrote, in the order the transcript holds
+// them, and "thinking" (with its length in ms) for a thinking the mod
+// reported, before the answer it led to, or, where no saved answer follows
+// it in its turn, after the row that was last when the turn ended or the
+// next one began. version changes with rows; asked with ?version=<n> while
+// it is still n, the answer leaves rows out. live:
+// whether the mod is connected (from its hello until a report goes
+// missing or fails), the session's state (busy, waiting or idle),
+// and the rows of the turn under way that the transcript does not hold yet:
+// a thinking (without ms while it lasts) and an answer's text so far. Where
+// it cannot read the transcript, 500 { error }, the error also on stderr.
 
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
@@ -23,6 +39,7 @@ import { parseArgs } from "node:util";
 const LABEL = "campfire";
 const TOKEN_HEADER = "x-campfire-token";
 const PARENT_POLL_MS = 2000;
+const MAX_REPORT_BYTES = 4 * 1024 * 1024;
 // herdr-core terminals.rs: t, a digit 1-9, then digits and consonants other than l.
 const TERMINAL_ID = /^t[1-9][\dbcdfghjkmnpqrstvwxyz]*$/;
 
@@ -273,20 +290,236 @@ function holds(given, token) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+function savedRows(path) {
+  let seen = null;
+  let rows = [];
+  return async () => {
+    let now;
+    try {
+      const { size, mtimeMs } = await stat(path);
+      now = `${size}:${mtimeMs}`;
+    } catch (e) {
+      if (e.code !== "ENOENT") throw e;
+      now = "none";
+    }
+    if (now !== seen) {
+      rows = (await readConversation(path)).rows;
+      seen = now;
+    }
+    return { rows, seen };
+  };
+}
+
+const STATES = new Set(["busy", "waiting", "idle"]);
+const isText = (v) => typeof v === "string";
+const isTime = (v) => Number.isFinite(v);
+
+// What the Claude Code mod reported, against the transcript: the blocks of
+// the turn under way (thinking, an answer's text; a tool call only ends the
+// block before it), and the finished thinking kept. An answer block counts
+// as saved once the transcript holds an answer of the same text that was
+// not there when its turn began.
+class Live {
+  connected = false;
+  status = "idle";
+  turn = null;
+  kept = [];
+  changes = 0;
+  counts = { thinking: 0, answer: 0 };
+  lastAt = 0;
+  seq = 0;
+  skipping = false;
+
+  numbered(seq) {
+    if (!Number.isInteger(seq)) return;
+    if (seq !== this.seq + 1) this.broken();
+    this.seq = seq;
+  }
+
+  // A report missing, or taken only in part, leaves holes in the turn under
+  // way: it goes, and the rest of it is left out; the mod's next hello
+  // connects again.
+  broken() {
+    this.connected = false;
+    this.turn = null;
+    this.skipping = true;
+  }
+
+  begin(id, rows) {
+    this.finish(rows);
+    this.turn = { id, known: new Set(rows.filter((r) => r.kind === "answer").map((r) => r.id)), blocks: [] };
+  }
+
+  // Answers that never reached the transcript are dropped.
+  finish(rows) {
+    if (!this.turn) return;
+    this.close(this.turn.blocks, this.lastAt);
+    for (const block of this.turn.blocks) if (block.kind === "thinking" && !block.kept) this.keep(block, { after: rows.at(-1)?.id });
+    this.turn = null;
+  }
+
+  close(blocks, at) {
+    for (const block of blocks) if (block.end === undefined) block.end = Math.max(block.at, at);
+  }
+
+  keep(block, anchor) {
+    block.kept = true;
+    this.changes++;
+    this.kept.push({ id: block.id, text: block.text, ms: block.end - block.at, ...anchor });
+  }
+
+  stepBlocks(e) {
+    return this.turn.blocks.filter((b) => b.step === e.step);
+  }
+
+  piece(e, rows) {
+    if (!isText(e.text) || !Number.isInteger(e.step) || !Number.isInteger(e.index)) return;
+    if (this.turn?.id !== e.turn) this.begin(e.turn, rows);
+    let block = this.stepBlocks(e).find((b) => b.index === e.index);
+    if (!block) {
+      this.close(this.stepBlocks(e), e.at);
+      const kind = e.type === "text" ? "answer" : "thinking";
+      block = { id: `${kind}-${++this.counts[kind]}`, kind, step: e.step, index: e.index, text: "", at: e.at };
+      this.turn.blocks.push(block);
+    }
+    if (block.end === undefined) block.text += e.text;
+  }
+
+  take(e, rows) {
+    if (e?.type === "hello" || e?.type === "state") {
+      if (e.type === "hello") this.connected = true;
+      if (STATES.has(e.state)) this.status = e.state;
+      return;
+    }
+    if (!isText(e?.turn) || !isTime(e.at)) return;
+    if (this.skipping && e.type !== "turn") return;
+    this.skipping = false;
+    this.lastAt = Math.max(this.lastAt, e.at);
+    if (e.type === "turn") this.begin(e.turn, rows);
+    else if (e.type === "text" || e.type === "thinking") this.piece(e, rows);
+    else if (this.turn?.id !== e.turn) return;
+    else if (e.type === "tool" || e.type === "stop") this.close(this.stepBlocks(e), e.at);
+    else if (e.type === "end") {
+      this.close(this.turn.blocks, e.at);
+      this.turn.ended = true;
+    }
+  }
+
+  settle(rows) {
+    if (!this.turn) return;
+    const claimed = new Set(this.turn.blocks.map((b) => b.saved).filter(Boolean));
+    const fresh = rows.filter((r) => r.kind === "answer" && !this.turn.known.has(r.id));
+    for (const block of this.turn.blocks) {
+      if (block.kind !== "answer" || block.saved || block.end === undefined) continue;
+      block.saved = fresh.find((r) => !claimed.has(r.id) && r.text === block.text)?.id;
+      if (block.saved) claimed.add(block.saved);
+    }
+    this.turn.blocks.forEach((block, i) => {
+      if (block.kind !== "thinking" || block.kept || block.end === undefined) return;
+      const answer = this.turn.blocks.slice(i + 1).find((b) => b.kind === "answer");
+      if (answer?.saved) this.keep(block, { before: answer.saved });
+      else if (!answer && this.turn.ended) this.keep(block, { after: rows.at(-1)?.id });
+    });
+  }
+
+  rows(saved) {
+    const kept = (anchor, id) => this.kept.filter((k) => k[anchor] === id).map(({ id, text, ms }) => ({ id, kind: "thinking", text, ms }));
+    return saved.flatMap((row) => [...kept("before", row.id), row, ...kept("after", row.id)]);
+  }
+
+  state() {
+    const rows = (this.turn?.blocks ?? []).flatMap((b) => {
+      if (b.kind === "answer") return b.saved ? [] : [{ id: b.id, kind: "answer", text: b.text }];
+      if (b.kept) return [];
+      return [{ id: b.id, kind: "thinking", text: b.text, ...(b.end === undefined ? {} : { ms: b.end - b.at }) }];
+    });
+    return { connected: this.connected, state: this.status, rows };
+  }
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const parts = [];
+    let size = 0;
+    req.on("data", (part) => {
+      size += part.length;
+      if (size <= MAX_REPORT_BYTES) parts.push(part);
+    });
+    req.on("end", () => (size > MAX_REPORT_BYTES ? reject(Object.assign(new Error("report too large"), { status: 413 })) : resolve(Buffer.concat(parts).toString("utf8"))));
+    req.on("error", reject);
+  });
+}
+
+function reportOf(body) {
+  let report;
+  try {
+    report = JSON.parse(body);
+  } catch {
+    report = null;
+  }
+  if (!Array.isArray(report?.events)) throw Object.assign(new Error("no events in the report"), { status: 400 });
+  return report;
+}
+
 function serve(transcript, token) {
+  const saved = savedRows(transcript);
+  const live = new Live();
+  let served = { seen: null, changes: 0, version: 0 };
+  // One request at a time: a report and a read of the transcript both change what is served.
+  let queue = Promise.resolve();
+  const inTurn = (work) => (queue = queue.then(work, work));
+
+  const conversation = async (asked) => {
+    const { rows, seen } = await saved();
+    live.settle(rows);
+    if (seen !== served.seen || live.changes !== served.changes) served = { seen, changes: live.changes, version: served.version + 1 };
+    const { version } = served;
+    return asked === version ? { version, live: live.state() } : { version, rows: live.rows(rows), live: live.state() };
+  };
+  const report = async (body) => {
+    const { seq, events } = reportOf(body);
+    live.numbered(seq);
+    try {
+      await events.reduce(
+        (before, e) =>
+          before.then(async () => {
+            const needsRows = e?.type === "turn" || e?.type === "text" || e?.type === "thinking";
+            live.take(e, needsRows ? (await saved()).rows : []);
+          }),
+        Promise.resolve(),
+      );
+    } catch (e) {
+      live.broken();
+      throw e;
+    }
+  };
+
   return createServer((req, res) => {
     const answer = (status, body) => {
       res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
       res.end(JSON.stringify(body));
     };
-    if (req.method !== "GET" || req.url !== "/conversation" || !holds(req.headers[TOKEN_HEADER], token)) return answer(404, { error: "not found" });
-    readConversation(transcript).then(
-      (conversation) => answer(200, conversation),
-      (e) => {
-        process.stderr.write(`campfire-helper: ${e.message}\n`);
-        answer(500, { error: e.message });
-      },
-    );
+    const failed = (e) => {
+      if (e.status) return answer(e.status, { error: e.message });
+      process.stderr.write(`campfire-helper: ${e.message}\n`);
+      answer(500, { error: e.message });
+    };
+    let url;
+    try {
+      url = new URL(req.url, "http://127.0.0.1");
+    } catch {
+      return answer(404, { error: "not found" });
+    }
+    const asked = (path, method, query = []) =>
+      req.method === method && url.pathname === path && [...url.searchParams.keys()].every((k) => query.includes(k)) && holds(req.headers[TOKEN_HEADER], token);
+    if (asked("/conversation", "GET", ["version"])) {
+      const version = /^\d+$/.test(url.searchParams.get("version") ?? "") ? Number(url.searchParams.get("version")) : null;
+      return void inTurn(() => conversation(version).then((body) => answer(200, body), failed));
+    }
+    if (asked("/live", "POST")) {
+      return void readBody(req).then((body) => inTurn(() => report(body).then(() => answer(200, {}), failed)), failed);
+    }
+    answer(404, { error: "not found" });
   });
 }
 
@@ -309,6 +542,7 @@ async function main() {
   };
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, end);
   label(terminal, address);
+  process.stdout.write(`campfire-helper: serving ${address}\n`);
   const parent = Number(process.env.CLAUDE_PID);
   if (parent > 0) setInterval(() => alive(parent) || end(), PARENT_POLL_MS);
 }

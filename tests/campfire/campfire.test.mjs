@@ -5,10 +5,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/saved-conversation.ts";
+import { LIVE_ANSWER, SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/conversation.ts";
 import { HERDR_GLOBALS, catppuccinTheme, copperTheme, deferred, element, fakeCx, fakeHerdr, rowHandlerRefused, settle, virtualList } from "../herdr-host.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,11 +22,23 @@ const chat = await import(pathToFileURL(mainPath).href);
 
 // The fake herdr: fetch calls wait until a test answers them; terminals() is
 // `terminalList`, focused() `focus`, props() `copyProps`, theme()
-// `colors`, settings() `{ zoom }`; each a test may change.
-function fakeHost({ props = { terminal: SAVED_CONVERSATION.terminal }, terminal = SAVED_CONVERSATION.terminal, focus = { terminal: "t9" }, labels = {}, zoom = 1, colors = copperTheme("dark") } = {}) {
+// `colors`, settings() `{ zoom }`, readTextFile() of the chat's settings
+// file `settingsText` (an Error: it rejects with it); each a test may change.
+const APP_HOME = "/home/sample-user/.config/herdr-app";
+const CHAT_SETTINGS = `${APP_HOME}/campfire/settings.json`;
+function fakeHost({ props = { terminal: SAVED_CONVERSATION.terminal }, terminal = SAVED_CONVERSATION.terminal, focus = { terminal: "t9" }, labels = {}, zoom = 1, colors = copperTheme("dark"), settingsText = null } = {}) {
   const calls = [];
   const host = {
     calls,
+    settingsText,
+    appHome: () => APP_HOME,
+    home: () => "/home/sample-user",
+    readTextFile: async (path) => {
+      assert.equal(path, CHAT_SETTINGS);
+      if (host.settingsText instanceof Error) throw host.settingsText;
+      return host.settingsText;
+    },
+    image: (path) => Object.assign(element("image"), { path }),
     copyProps: props,
     focus,
     zoom,
@@ -50,14 +63,35 @@ function fakeHost({ props = { terminal: SAVED_CONVERSATION.terminal }, terminal 
     v_flex: () => element("v_flex"),
     "TextView.markdown": (id, text) => Object.assign(element("textview"), { viewId: id, source: text }),
     "Scrollbar.vertical": (id) => Object.assign(element("scrollbar"), { listId: id }),
-    v_virtual_list: virtualList,
+    v_virtual_list: (...args) => host.laidOut(virtualList(...args)),
     scroll: { y: 0, viewport: 0, content: 0 },
     "VirtualListScrollHandle.new": () => ({
       offset: () => ({ x: 0, y: host.scroll.y }),
       viewport_size: () => ({ width: 0, height: host.scroll.viewport }),
       content_size: () => ({ width: 0, height: host.scroll.content }),
-      scroll_to_bottom: () => host.scrolledToBottom++,
+      scroll_to_bottom: () => {
+        host.scrolledToBottom++;
+        if (host.scroll.drawn) host.scroll.toBottom = true;
+        else host.scroll.y = Math.max(0, host.scroll.content - host.scroll.viewport);
+      },
     }),
+  };
+  // With scroll.drawn, as herdr lays a list out (gpui-base virtual_list.rs, herdr 0.1.20): its content is its items'
+  // sizes, and a scroll_to_bottom waits for the next list drawn, then brings its last item on screen with the least
+  // scroll, its top to the viewport's top where it starts above it, else its bottom to the viewport's bottom.
+  host.laidOut = (list) => {
+    const scroll = host.scroll;
+    if (!scroll.drawn) return list;
+    const sizes = Array.isArray(list.sizes) ? list.sizes : Array(list.count).fill(list.sizes);
+    scroll.content = sizes.reduce((sum, size) => sum + size, 0);
+    if (scroll.toBottom && sizes.length) {
+      const top = scroll.content - sizes.at(-1);
+      if (top < scroll.y) scroll.y = top;
+      else if (scroll.content > scroll.y + scroll.viewport) scroll.y = scroll.content - scroll.viewport;
+    }
+    scroll.toBottom = false;
+    scroll.y = Math.max(0, Math.min(scroll.y, scroll.content - scroll.viewport));
+    return list;
   };
   host.answer = async (result) => {
     const call = calls.find((c) => !c.done);
@@ -97,7 +131,13 @@ const findAll = (el, test) => (el && typeof el === "object" ? [...(test(el) ? [e
 const find = (el, test) => findAll(el, test)[0] ?? null;
 const byId = (el, id) => find(el, (e) => e.with.id?.[0] === id);
 const textOf = (el) => (typeof el === "string" ? el : el.kids.map(textOf).join(""));
-const listOf = (tree) => find(tree, (e) => e.kind === "vlist");
+// The list's rows, without the zero-high item that ends the list.
+function listOf(tree) {
+  const list = find(tree, (e) => e.kind === "vlist");
+  if (list?.getKey(list.count - 1) !== chat.END_ID) return list;
+  assert.equal(list.sizes.at(-1), 0);
+  return { ...list, count: list.count - 1, sizes: list.sizes.slice(0, -1) };
+}
 const drawnRows = (list) => list.render({ start: 0, end: list.count });
 const measuring = (tree) => findAll(byId(tree, "campfire-measure"), (e) => e.with.on_size_change && e.with.id?.[0]?.startsWith("measure-"));
 const measureWidth = (tree) => byId(tree, "campfire-measure").with.w[0];
@@ -397,7 +437,7 @@ test("without a terminal in its props the chat belongs to the terminal that has 
   host.focus = { terminal: "t9" };
   host.terminalList[1].labels[LABEL] = OTHER;
   await cx.tick();
-  assert.deepEqual(host.calls.map(asked), [askOf(ADDRESS)], "nothing asked of t9's helper");
+  assert.deepEqual(host.calls.map(asked), [askOf(ADDRESS), askOf(ADDRESS).replace(" ", "?version=1 ")], "nothing asked of t9's helper");
 });
 
 test("the chat says when it has no terminal, when its terminal has no helper process, while it loads, when the helper cannot be reached or does not answer in time, and when the conversation is empty", async () => {
@@ -491,14 +531,378 @@ test("the chat says when it could not read some of the rows it received, below t
 test("each draw takes its colors from the theme it draws in: copper-dark, catppuccin-mocha, copper-light", async () => {
   const { view, cx, host } = await loadedChat();
   measureAll(view, cx, () => 40);
+  for (const colors of [copperTheme("dark"), catppuccinTheme(), copperTheme("light")]) for (const n of ["dim", "border", "working"]) assert.match(colors[n], /^#/, n);
+  host.settingsText = '{"thinking":"shown","x":';
+  await cx.tick();
+  await host.answer(ok(JSON.stringify({ ...LIVE_ANSWER.served.writing, version: 1 })));
+  assert.ok(drawnRows(listOf(view.render())).some((row) => find(row, (e) => e.kind === "image")), "the working line is drawn");
   for (const [name, colors] of [["copper-dark", copperTheme("dark")], ["catppuccin-mocha", catppuccinTheme()], ["copper-light", copperTheme("light")]]) {
     host.colors = colors;
     const tree = view.render();
     const drawn = [tree, ...drawnRows(listOf(tree))].flatMap((el) => findAll(el, () => true));
     const used = drawn.flatMap((e) => ["bg", "text_color", "border_color"].filter((p) => e.with[p]).map((p) => e.with[p][0]));
     assert.ok(used.length > 0);
-    const named = new Set(["surface", "raised", "foreground", "muted"].map((n) => colors[n]));
+    const named = new Set(["surface", "raised", "foreground", "muted", "dim", "border", "working"].map((n) => colors[n]));
     assert.deepEqual(used.filter((c) => !named.has(c)), [], name);
     assert.ok(used.every((c) => /^#[0-9a-f]{6,8}$/.test(c)), name);
+  }
+});
+
+// A chat of LIVE_ANSWER's session, loaded as the helper first serves it.
+async function liveChat(options = {}, first = LIVE_ANSWER.served.thinking) {
+  const opened = await openChat(options);
+  await opened.host.answer(ok(JSON.stringify(first)));
+  return opened;
+}
+// The chat asking again, as it does LIVE_MS after a busy answer (`soon`) or at the next watch, and the helper's answer.
+async function polled({ cx, host }, body, soon = true) {
+  if (soon) await cx.fire();
+  else await cx.tick();
+  await host.answer(ok(JSON.stringify(body)));
+}
+// What each item of the list shows: a bubble's text, a thinking's line and text, an answer's Markdown, the working line's image and words.
+function shown(view) {
+  return drawnRows(listOf(view.render())).map((row) => {
+    const image = find(row, (e) => e.kind === "image");
+    const views = findAll(row, (e) => e.kind === "textview").map((v) => v.source);
+    return [image ? `[${image.path}]` : "", textOf(row), ...views].filter(Boolean).join(" | ");
+  });
+}
+const LIVE_ROWS = LIVE_ANSWER.served.writing.live.rows;
+const ANSWERED = LIVE_ROWS.at(-1).text;
+const SAVED_SHOWN = LIVE_ANSWER.served.thinking.rows.map((r) => (r.kind === "user" ? r.text : r.text));
+const writing = (text) => ({ version: 1, live: { ...LIVE_ANSWER.served.writing.live, rows: [...LIVE_ROWS.slice(0, -1), { ...LIVE_ROWS.at(-1), text }] } });
+
+test("text that arrives in pieces appears piece by piece, and ends as the row the saved conversation holds, at the height it was measured at", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, () => 40);
+  await polled(live, writing("Ja: "));
+  assert.deepEqual(shown(view).slice(-2), ["Ja: ", "[mods/campfire/fire.gif] | Arbeitet"]);
+  await polled(live, writing(ANSWERED.slice(0, 20)));
+  assert.equal(shown(view).at(-2), ANSWERED.slice(0, 20));
+  await polled(live, writing(ANSWERED));
+  assert.equal(shown(view).at(-2), ANSWERED);
+  measureAll(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 66 : 40));
+  assert.deepEqual(host.calls.slice(1).map((c) => c.url), Array(3).fill(`http://127.0.0.1:43123${PATH}?version=1`), "asked with its version, so the rows are left out");
+  await polled(live, LIVE_ANSWER.served.written);
+  const { rows } = LIVE_ANSWER.served.written;
+  const tree = view.render();
+  assert.deepEqual(drawnRows(listOf(tree)).length, rows.length, "the live row is gone, the working line too");
+  assert.equal(shown(view).at(-1), ANSWERED);
+  assert.equal(listOf(tree).getKey(rows.length - 1), "a9");
+  assert.equal(listOf(tree).sizes.at(-1), 66 + chat.ROW_GAP);
+  assert.deepEqual(measuring(tree).map(rowIdOf), [], "the saved row takes the live row's height");
+});
+
+test("the list stays at its end while text arrives, stops following once it is scrolled up, before the next piece too, and follows again back at its end", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  measureAll(view, cx, () => 40);
+  Object.assign(host.scroll, { viewport: 500, content: 2000 });
+  let before = host.scrolledToBottom;
+  await polled(live, writing("Ja: "));
+  assert.ok(host.scrolledToBottom > before, "kept at its end as a piece arrives");
+  assert.equal(host.scroll.y, 1500);
+  before = host.scrolledToBottom;
+  await polled(live, writing("Ja: "));
+  assert.equal(host.scrolledToBottom, before, "an answer that changes nothing leaves the list alone");
+  host.scroll.y = 1000;
+  await polled(live, writing(ANSWERED.slice(0, 20)));
+  measureAll(view, cx, () => 60);
+  await polled(live, writing(ANSWERED));
+  assert.equal(host.scrolledToBottom, before, "left where it was scrolled to");
+  assert.equal(host.scroll.y, 1000);
+  host.scroll.y = 1500;
+  await polled(live, LIVE_ANSWER.served.written);
+  assert.ok(host.scrolledToBottom > before, "follows again at its end");
+});
+
+test("at its end, the list keeps following when what it holds gets shorter, as when the working line goes", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  measureAll(view, cx, () => 40);
+  Object.assign(host.scroll, { viewport: 500, content: 2000 });
+  await polled(live, writing("Ja: "));
+  assert.equal(host.scroll.y, 1500);
+  Object.assign(host.scroll, { y: 1464, content: 1964 });
+  const before = host.scrolledToBottom;
+  await polled(live, writing(ANSWERED));
+  assert.ok(host.scrolledToBottom > before);
+});
+
+test("when an answer ends, the list stays at its end, also where the saved answer is taller than the list", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, () => 40);
+  Object.assign(host.scroll, { drawn: true, viewport: 200 });
+  await polled(live, writing(ANSWERED));
+  measureAll(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 600 : 40));
+  const atEnd = () => {
+    view.render();
+    return host.scroll.y === host.scroll.content - host.scroll.viewport;
+  };
+  assert.ok(atEnd(), "at its end while the answer is written");
+  await polled(live, LIVE_ANSWER.served.written);
+  assert.ok(atEnd(), "at the end of the saved answer, not at its start");
+  const list = find(view.render(), (e) => e.kind === "vlist");
+  assert.equal(list.getKey(list.count - 1), chat.END_ID);
+  const end = list.render({ start: list.count - 1, end: list.count });
+  assert.deepEqual([end.length, end[0].kids], [1, []], "the end draws as nothing");
+});
+
+test("a growing answer shows its new text together with the height measured for it, and until then the text it had", async () => {
+  const live = await liveChat();
+  const { view, cx } = live;
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, () => 40);
+  await polled(live, writing("Ja: "));
+  measureAll(view, cx, () => 40);
+  const answer = () => [shown(view).at(-2), listOf(view.render()).sizes.at(-2)];
+  assert.deepEqual(answer(), ["Ja: ", 40 + chat.ROW_GAP]);
+  await polled(live, writing(ANSWERED));
+  assert.deepEqual(answer(), ["Ja: ", 40 + chat.ROW_GAP], "the new text waits for its height");
+  assert.equal(frame(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 66 : 40)), 1, "measured meanwhile");
+  assert.deepEqual(answer(), ["Ja: ", 40 + chat.ROW_GAP], "and goes on waiting while its first report is not yet its height");
+  measureAll(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 66 : 40));
+  assert.deepEqual(answer(), [ANSWERED, 66 + chat.ROW_GAP]);
+});
+
+test("a saved answer that takes the place of a live one still being measured shows the live text last measured, at its height, until it is measured", async () => {
+  const live = await liveChat();
+  const { view, cx } = live;
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, () => 40);
+  await polled(live, writing("Ja: "));
+  measureAll(view, cx, () => 40);
+  await polled(live, writing(ANSWERED));
+  await polled(live, LIVE_ANSWER.served.written);
+  const answer = () => [shown(view).at(-1), listOf(view.render()).sizes.at(-1)];
+  assert.deepEqual(answer(), ["Ja: ", 40 + chat.ROW_GAP]);
+  assert.equal(listOf(view.render()).getKey(LIVE_ANSWER.served.written.rows.length - 1), "a9");
+  measureAll(view, cx, (el) => (rowIdOf(el) === "a9" ? 66 : 40));
+  assert.deepEqual(answer(), [ANSWERED, 66 + chat.ROW_GAP]);
+});
+
+test('a thinking streams open, then folds to one line with its duration, by default and with "folds"; a click opens it, another folds it again', async () => {
+  for (const settingsText of [null, '{"thinking":"folds"}']) {
+    const live = await liveChat({ settingsText });
+    const { view, cx } = live;
+    assert.deepEqual(shown(view).at(-2), "Denkt … | Ich lese erst die Funktion.");
+    await polled(live, LIVE_ANSWER.served.writing);
+    assert.deepEqual(shown(view).slice(-4, -1), ["▸ Gedacht · 3 s", "▸ Gedacht · 9 s", ANSWERED]);
+    const list = listOf(view.render());
+    cx.call((own) => list.with.on_item_click[0]("thinking-1", own));
+    assert.deepEqual(shown(view).slice(-4, -2), ["▾ Gedacht · 3 s | Ich lese erst die Funktion.", "▸ Gedacht · 9 s"]);
+    cx.call((own) => list.with.on_item_click[0]("thinking-1", own));
+    cx.call((own) => list.with.on_item_click[0]("a1", own));
+    assert.deepEqual(shown(view).slice(-4, -2), ["▸ Gedacht · 3 s", "▸ Gedacht · 9 s"]);
+    await polled(live, LIVE_ANSWER.served.written);
+    assert.deepEqual(shown(view).slice(-3), ["▸ Gedacht · 3 s", "▸ Gedacht · 9 s", ANSWERED], "kept before the saved answer");
+  }
+});
+
+test('with "shown" a thinking stays open once it has ended; with "hidden" none shows, while it lasts or after', async () => {
+  const open = await liveChat({ settingsText: '{"thinking":"shown"}' });
+  await polled(open, LIVE_ANSWER.served.written);
+  assert.deepEqual(shown(open.view).slice(-3), ["▾ Gedacht · 3 s | Ich lese erst die Funktion.", "▾ Gedacht · 9 s | Minuten fehlen noch.", ANSWERED]);
+  const hidden = await liveChat({ settingsText: '{"thinking":"hidden"}' });
+  assert.deepEqual(shown(hidden.view), [...SAVED_SHOWN, "[mods/campfire/fire.gif] | Arbeitet"]);
+  await polled(hidden, LIVE_ANSWER.served.writing);
+  assert.deepEqual(shown(hidden.view).slice(-2), [ANSWERED, "[mods/campfire/fire.gif] | Arbeitet"]);
+  await polled(hidden, LIVE_ANSWER.served.written);
+  assert.deepEqual(shown(hidden.view), [...SAVED_SHOWN, ANSWERED]);
+});
+
+test("a change of the settings file shows at the next watch", async () => {
+  const live = await liveChat();
+  await polled(live, LIVE_ANSWER.served.written);
+  live.host.settingsText = '{"thinking":"hidden"}';
+  await live.cx.tick();
+  assert.deepEqual(shown(live.view), [...SAVED_SHOWN, ANSWERED]);
+});
+
+test("the chat names a problem of its settings file in a line below the conversation, and thinking folds as by default", async () => {
+  const name = "~/.config/herdr-app/campfire/settings.json";
+  const cases = [
+    ['{"thinking":"open"}', `„thinking“ in ${name} ist "open", nicht "shown", "folds" oder "hidden"; es gilt "folds"`],
+    ["{", /ist kein gültiges JSON: /],
+    ["[]", `${name}: Oben muss ein Objekt stehen`],
+    [new Error("permission denied\nmore"), `${name} ließ sich nicht lesen: permission denied`],
+  ];
+  for (const [settingsText, problem] of cases) {
+    const live = await liveChat({ settingsText });
+    await polled(live, LIVE_ANSWER.served.written);
+    const said = textOf(byId(live.view.render(), "campfire-settings"));
+    if (problem instanceof RegExp) assert.match(said, problem);
+    else assert.equal(said, problem);
+    assert.deepEqual(shown(live.view).slice(-3, -1), ["▸ Gedacht · 3 s", "▸ Gedacht · 9 s"]);
+  }
+  for (const settingsText of [null, "{}", '{"thinking":"folds"}']) {
+    const fine = await liveChat({ settingsText });
+    assert.equal(byId(fine.view.render(), "campfire-settings"), null, String(settingsText));
+  }
+});
+
+test("the working line with the fire stands below the newest row while the session is busy, and goes when it is idle", async () => {
+  const live = await liveChat();
+  const { view, host } = live;
+  const list = listOf(view.render());
+  assert.equal(list.getKey(list.count - 1), chat.WORKING_ID);
+  assert.equal(shown(view).at(-1), "[mods/campfire/fire.gif] | Arbeitet");
+  assert.equal(list.sizes.at(-1), 24 + 12);
+  const gif = find(drawnRows(list).at(-1), (e) => e.kind === "image");
+  assert.deepEqual([gif.with.w, gif.with.h], [[28], [24]]);
+  assert.ok(statSync(join(repo, gif.path)).isFile(), "the GIF is in the mod folder");
+  await polled(live, { ...LIVE_ANSWER.served.writing, live: { ...LIVE_ANSWER.served.writing.live, state: "waiting" } });
+  assert.ok(!shown(view).some((s) => s.includes("fire.gif")), "not while it waits on the person");
+  await polled(live, LIVE_ANSWER.served.written, false);
+  assert.ok(!shown(view).some((s) => s.includes("fire.gif")));
+});
+
+test("while the session is busy the chat asks again after a short while; idle, at each watch", async () => {
+  const live = await liveChat();
+  const { cx, host } = live;
+  assert.deepEqual(cx.later.length, 1, "asks again soon");
+  await polled(live, LIVE_ANSWER.served.written);
+  assert.deepEqual(cx.later.length, 0, "idle: no sooner than the next watch");
+  await cx.tick();
+  assert.equal(host.calls.filter((c) => !c.done).length, 1);
+});
+
+test("when the helper process stops answering, the chat keeps the saved conversation, names why in a line below it, drops the live rows and the working line, and asks again only at the next watch; once it answers, the line goes", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  await polled(live, LIVE_ANSWER.served.writing);
+  await cx.fire();
+  await host.answer(new Error("connection refused"));
+  const tree = view.render();
+  assert.deepEqual(shown(view), SAVED_SHOWN);
+  assert.equal(textOf(byId(tree, "campfire-unreachable")), chat.NOTICES.failed("connection refused"));
+  assert.equal(byId(tree, "campfire-no-live"), null);
+  assert.equal(cx.later.length, 0, "no sooner than the next watch");
+  await cx.tick();
+  await host.answer({ status: 500, body: JSON.stringify({ error: "boom" }) });
+  assert.equal(textOf(byId(view.render(), "campfire-unreachable")), chat.NOTICES.failed("boom"));
+  await polled(live, LIVE_ANSWER.served.writing, false);
+  assert.equal(byId(view.render(), "campfire-unreachable"), null);
+  assert.deepEqual(shown(view).slice(-2), [ANSWERED, "[mods/campfire/fire.gif] | Arbeitet"]);
+});
+
+test("an idle chat whose helper process answers again after it stopped, with nothing changed, drops the line that it stopped answering", async () => {
+  const { view, cx, host } = await liveChat({}, LIVE_ANSWER.served.written);
+  await cx.tick();
+  await host.answer({ status: 500, body: JSON.stringify({ error: "boom" }) });
+  assert.equal(textOf(byId(view.render(), "campfire-unreachable")), chat.NOTICES.failed("boom"));
+  await cx.tick();
+  await host.answer(ok(JSON.stringify({ version: LIVE_ANSWER.served.written.version, live: LIVE_ANSWER.served.written.live })));
+  assert.equal(byId(view.render(), "campfire-unreachable"), null);
+});
+
+test("with no message from the Claude Code mod the chat shows the saved conversation, follows its changes, and says that live updates are missing", async () => {
+  const { view, cx, host } = await loadedChat();
+  const tree = view.render();
+  assert.equal(drawnRows(listOf(tree)).length, SAVED_CONVERSATION.conversation.rows.length);
+  assert.equal(textOf(byId(tree, "campfire-no-live")), chat.NOTICES.noLive);
+  assert.equal(chat.NOTICES.noLive, "Live-Updates fehlen: campfire-claude meldet sich nicht. Das Gespräch zeigt den gespeicherten Stand.");
+  const later = { ...SAVED_CONVERSATION.conversation, version: 2, rows: [...SAVED_CONVERSATION.conversation.rows, { id: "u9", kind: "user", text: "Noch da?" }], live: { connected: false, state: "busy", rows: [] } };
+  await cx.tick();
+  await host.answer(ok(JSON.stringify(later)));
+  assert.equal(shown(view).at(-1), "Noch da?", "no working line without the mod");
+  await cx.tick();
+  await host.answer(ok(JSON.stringify({ version: 2, live: { connected: true, state: "idle", rows: [] } })));
+  assert.equal(byId(view.render(), "campfire-no-live"), null);
+  assert.equal(shown(view).at(-1), "Noch da?");
+});
+
+test("a click that opens or folds a thinking measures it again, and the list takes its new height", async () => {
+  const live = await liveChat();
+  const { view, cx } = live;
+  await polled(live, LIVE_ANSWER.served.writing);
+  measureAll(view, cx, () => 40);
+  const sizeOf = (id) => {
+    const list = listOf(view.render());
+    return list.sizes[[...Array(list.count).keys()].find((i) => list.getKey(i) === id)];
+  };
+  const click = (id) => cx.call((own) => listOf(view.render()).with.on_item_click[0](id, own));
+  const shownOf = (id) => {
+    const list = listOf(view.render());
+    return shown(view)[[...Array(list.count).keys()].find((i) => list.getKey(i) === id)];
+  };
+  assert.equal(sizeOf("thinking-1"), 40 + chat.ROW_GAP);
+  click("thinking-1");
+  assert.ok(measuring(view.render()).map(rowIdOf).includes("thinking-1"), "measured open");
+  assert.deepEqual([shownOf("thinking-1"), sizeOf("thinking-1")], ["▸ Gedacht · 3 s", 40 + chat.ROW_GAP], "folded until its open height is known");
+  measureAll(view, cx, (el) => (rowIdOf(el) === "thinking-1" ? 90 : 40));
+  assert.deepEqual([shownOf("thinking-1"), sizeOf("thinking-1")], ["▾ Gedacht · 3 s | Ich lese erst die Funktion.", 90 + chat.ROW_GAP]);
+  click("thinking-1");
+  assert.equal(sizeOf("thinking-1"), 40 + chat.ROW_GAP, "folded, at its folded height again");
+});
+
+test("a saved answer whose text differs from the live one it replaces is measured anew, not given the live row's height", async () => {
+  const live = await liveChat();
+  const { view, cx } = live;
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, () => 40);
+  await polled(live, writing("Etwas anderes."));
+  measureAll(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 66 : 40));
+  await polled(live, LIVE_ANSWER.served.written);
+  const tree = view.render();
+  assert.ok(measuring(tree).map(rowIdOf).includes("a9"));
+  assert.notEqual(listOf(tree).sizes.at(-1), 66 + chat.ROW_GAP);
+});
+
+test("a busy session with no rows yet shows the working line, not the line of an empty conversation", async () => {
+  const { view } = await liveChat({}, { version: 1, rows: [], live: { connected: true, state: "busy", rows: [] } });
+  const tree = view.render();
+  assert.equal(byId(tree, "campfire-notice"), null);
+  const list = listOf(tree);
+  assert.deepEqual([list.count, list.getKey(0)], [1, chat.WORKING_ID]);
+});
+
+test("the strip that live updates are missing stands only below a conversation: not without a terminal or a helper process, while it loads, or where the helper cannot be reached", async () => {
+  const strip = (view) => byId(view.render(), "campfire-no-live");
+  const lone = await openChat({ props: {}, focus: { terminal: null } });
+  assert.equal(strip(lone.view), null, "no terminal");
+  const { view, cx, host } = await openChat({ labels: {} });
+  assert.equal(strip(view), null, "no helper process");
+  host.terminalList[0].labels[LABEL] = ADDRESS;
+  await cx.tick();
+  assert.equal(strip(view), null, "loading");
+  await host.answer(new Error("connection refused"));
+  assert.equal(strip(view), null, "not reachable");
+});
+
+test("the chat counts the live rows it cannot read with the saved ones, a duration on a row that is no thinking among them", async () => {
+  const rows = [...LIVE_ANSWER.served.thinking.rows, { id: "x1", kind: "answer", text: "Mit Dauer", ms: 5 }];
+  const liveRows = [{ id: "answer-1", kind: "answer", text: "Ja", ms: 5 }, { id: "thinking-1", kind: "thinking", text: "Hm", ms: 5 }];
+  const { view } = await liveChat({}, { version: 1, rows, live: { connected: true, state: "idle", rows: liveRows } });
+  assert.equal(textOf(byId(view.render(), "campfire-dropped")), chat.NOTICES.dropped(2));
+  assert.deepEqual(shown(view).slice(-2), [SAVED_SHOWN.at(-1), "▸ Gedacht · 1 s"]);
+});
+
+test("a request that gets no answer holds the next ones back until it is overdue; then the chat asks anew, and the late answer is dropped", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  const open = () => host.calls.filter((c) => !c.done).length;
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  try {
+    await cx.fire();
+    assert.equal(open(), 1);
+    await cx.tick();
+    assert.equal(open(), 1, "one at a time");
+    clock += chat.FETCH_TIMEOUT_MS;
+    await cx.tick();
+    assert.equal(open(), 2, "asked anew once overdue");
+    await host.answer(ok(JSON.stringify(writing("Spät."))));
+    assert.ok(!shown(view).includes("Spät."), "the late answer is dropped");
+    await host.answer(ok(JSON.stringify(writing("Ja: "))));
+    assert.ok(shown(view).includes("Ja: "));
+  } finally {
+    Date.now = realNow;
   }
 });

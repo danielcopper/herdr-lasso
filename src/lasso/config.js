@@ -3,7 +3,9 @@
 
 import { PAGE, SECTION_TONES, SECTION_TONE_ORDER, foldedName, isObject, isText, textList } from "./shared.js";
 import { viewDefaults } from "./kinds/index.js";
-import { FORM_HEADER_FILE, SETTINGS_FILE, entryByName, readSettings } from "./settings.js";
+import { FORM_HEADER_FILE, SETTINGS_FILE, entryByName } from "./settings.js";
+import { readSettings } from "../../lib/settings.js";
+import { orJoined } from "../../lib/text.js";
 
 export const START_DEFAULTS = { agent: null, machine: null, message: "", review: "" };
 const START_KEYS = Object.keys(START_DEFAULTS);
@@ -64,7 +66,7 @@ const FULL_REPO = /^[^/\s]+\/[^/\s]+$/;
 
 // A list section's keys, and the tones it may take, as an error names them.
 const SECTION_KEYS = ["name", "query", "tone"];
-const TONE_NAMES = Object.keys(SECTION_TONES).map((n) => `"${n}"`).join(", ").replace(/, ([^,]+)$/, " oder $1");
+const TONE_NAMES = orJoined(Object.keys(SECTION_TONES).map((n) => `"${n}"`));
 
 const hideReposProblems = (list) =>
   (list === undefined || (textList(list) && list.every((r) => FULL_REPO.test(r))) ? [] : ["„hideRepos“ ist eine Liste von Repos mit Besitzer, etwa [\"owner/repo\"]"]);
