@@ -316,10 +316,8 @@ const isTime = (v) => Number.isFinite(v);
 // What the Claude Code mod reported, against the transcript: the blocks of
 // the turn under way (thinking, an answer's text; a tool call only ends the
 // block before it), and the finished thinking kept before the saved row it
-// led to. A thinking leads to the next answer of its turn, or, where its
-// turn has none, follows the row that was last when the turn ended. An
-// answer block counts as saved once the transcript holds an answer of the
-// same text that was not there when its turn began.
+// led to. An answer block counts as saved once the transcript holds an
+// answer of the same text that was not there when its turn began.
 class Live {
   constructor() {
     this.connected = false;
