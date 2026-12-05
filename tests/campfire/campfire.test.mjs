@@ -647,6 +647,10 @@ test("when an answer ends, the list stays at its end, also where the saved answe
   assert.ok(atEnd(), "at its end while the answer is written");
   await polled(live, LIVE_ANSWER.served.written);
   assert.ok(atEnd(), "at the end of the saved answer, not at its start");
+  const list = find(view.render(), (e) => e.kind === "vlist");
+  assert.equal(list.getKey(list.count - 1), chat.END_ID);
+  const end = list.render({ start: list.count - 1, end: list.count });
+  assert.deepEqual([end.length, end[0].kids], [1, []], "the end draws as nothing");
 });
 
 test("a growing answer shows its new text together with the height measured for it, and until then the text it had", async () => {
@@ -660,7 +664,8 @@ test("a growing answer shows its new text together with the height measured for 
   assert.deepEqual(answer(), ["Ja: ", 40 + chat.ROW_GAP]);
   await polled(live, writing(ANSWERED));
   assert.deepEqual(answer(), ["Ja: ", 40 + chat.ROW_GAP], "the new text waits for its height");
-  assert.ok(measuring(view.render()).map(rowIdOf).includes("answer-1"), "measured meanwhile");
+  assert.equal(frame(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 66 : 40)), 1, "measured meanwhile");
+  assert.deepEqual(answer(), ["Ja: ", 40 + chat.ROW_GAP], "and goes on waiting while its first report is not yet its height");
   measureAll(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 66 : 40));
   assert.deepEqual(answer(), [ANSWERED, 66 + chat.ROW_GAP]);
 });
@@ -806,11 +811,16 @@ test("a click that opens or folds a thinking measures it again, and the list tak
     return list.sizes[[...Array(list.count).keys()].find((i) => list.getKey(i) === id)];
   };
   const click = (id) => cx.call((own) => listOf(view.render()).with.on_item_click[0](id, own));
+  const shownOf = (id) => {
+    const list = listOf(view.render());
+    return shown(view)[[...Array(list.count).keys()].find((i) => list.getKey(i) === id)];
+  };
   assert.equal(sizeOf("thinking-1"), 40 + chat.ROW_GAP);
   click("thinking-1");
   assert.ok(measuring(view.render()).map(rowIdOf).includes("thinking-1"), "measured open");
+  assert.deepEqual([shownOf("thinking-1"), sizeOf("thinking-1")], ["▸ Gedacht · 3 s", 40 + chat.ROW_GAP], "folded until its open height is known");
   measureAll(view, cx, (el) => (rowIdOf(el) === "thinking-1" ? 90 : 40));
-  assert.equal(sizeOf("thinking-1"), 90 + chat.ROW_GAP);
+  assert.deepEqual([shownOf("thinking-1"), sizeOf("thinking-1")], ["▾ Gedacht · 3 s | Ich lese erst die Funktion.", 90 + chat.ROW_GAP]);
   click("thinking-1");
   assert.equal(sizeOf("thinking-1"), 40 + chat.ROW_GAP, "folded, at its folded height again");
 });
