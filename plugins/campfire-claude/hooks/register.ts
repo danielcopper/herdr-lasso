@@ -28,7 +28,7 @@ function report($: EngineInterface, event: Report): void {
   const last = pending.at(-1)
   if (event.text !== undefined && sameBlock(last, event)) last!.text += event.text
   else pending.push(event)
-  void send($)
+  send($)
 }
 
 function send($: EngineInterface): void {
