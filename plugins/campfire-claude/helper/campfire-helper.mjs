@@ -479,7 +479,12 @@ function serve(transcript, token) {
       process.stderr.write(`campfire-helper: ${e.message}\n`);
       answer(500, { error: e.message });
     };
-    const url = new URL(req.url, "http://127.0.0.1");
+    let url;
+    try {
+      url = new URL(req.url, "http://127.0.0.1");
+    } catch {
+      return answer(404, { error: "not found" });
+    }
     const asked = (path, method, query = []) =>
       req.method === method && url.pathname === path && [...url.searchParams.keys()].every((k) => query.includes(k)) && holds(req.headers[TOKEN_HEADER], token);
     if (asked("/conversation", "GET", ["version"])) {

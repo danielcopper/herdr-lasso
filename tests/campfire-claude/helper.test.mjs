@@ -85,6 +85,18 @@ function get(address, { path = SAVED_CONVERSATION.path, token = tokenOf(address)
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }
+// A request of exactly the bytes in request, through a node of its own as FETCH; gives the answer's status line.
+const RAW = `const [port, request] = process.argv.slice(1);
+const socket = require("node:net").connect(Number(port), "127.0.0.1", () => socket.write(request));
+let said = "";
+socket.on("data", (d) => (said += d));
+socket.on("close", () => process.stdout.write(said.split("\\r\\n")[0]));
+socket.on("error", (e) => process.stdout.write(e.code));`;
+function raw(address, request) {
+  const r = spawnSync("env", ["-u", "NODE_OPTIONS", process.execPath, "-e", RAW, new URL(address.split("#")[0]).port, request], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
 const report = (address, events, options = {}) => get(address, { path: "/live", body: JSON.stringify({ events }), ...options });
 const addressOf = async (helper) => {
   const address = await until("the helper's label", helper.label, 10000, () => `; the helper said: ${helper.stderr()}`);
@@ -181,6 +193,15 @@ test("the helper process takes a report only with its token, and only as JSON of
   assert.deepEqual(get(address).body.live, SAVED_CONVERSATION.conversation.live);
   assert.deepEqual(get(address, { path: "/live", body: hello }), { status: 200, body: {} });
   assert.deepEqual(get(address).body.live, { connected: true, state: "busy", rows: [] });
+});
+
+test("a request whose target is no address gets 404, with its token or without, and the helper process serves on", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  const head = (token) => ["GET http://[ HTTP/1.1", "Host: 127.0.0.1", ...(token ? [`${SAVED_CONVERSATION.tokenHeader}: ${token}`] : []), "Connection: close", "", ""].join("\r\n");
+  assert.equal(raw(address, head(tokenOf(address))), "HTTP/1.1 404 Not Found");
+  assert.equal(raw(address, head(null)), "HTTP/1.1 404 Not Found");
+  assert.deepEqual(get(address), { status: 200, body: SAVED_CONVERSATION.conversation });
 });
 
 test("a slash command the person ran is served as its bubble, /<command> <arguments>, without arguments as /<command> alone", async () => {
