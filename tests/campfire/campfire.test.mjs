@@ -713,6 +713,16 @@ test("when the helper process stops answering, the chat keeps the saved conversa
   assert.deepEqual(shown(view).slice(-2), [ANSWERED, "[mods/campfire/fire.gif] | Arbeitet"]);
 });
 
+test("an idle chat whose helper process answers again after it stopped, with nothing changed, drops the line that it stopped answering", async () => {
+  const { view, cx, host } = await liveChat({}, LIVE_ANSWER.served.written);
+  await cx.tick();
+  await host.answer({ status: 500, body: JSON.stringify({ error: "boom" }) });
+  assert.equal(textOf(byId(view.render(), "campfire-unreachable")), chat.NOTICES.failed("boom"));
+  await cx.tick();
+  await host.answer(ok(JSON.stringify({ version: LIVE_ANSWER.served.written.version, live: LIVE_ANSWER.served.written.live })));
+  assert.equal(byId(view.render(), "campfire-unreachable"), null);
+});
+
 test("with no message from the Claude Code mod the chat shows the saved conversation, follows its changes, and says that live updates are missing", async () => {
   const { view, cx, host } = await loadedChat();
   const tree = view.render();
