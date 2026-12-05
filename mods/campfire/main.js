@@ -566,12 +566,15 @@ export const NOTICES = {
 
 const measureKey = (row) => `${row.id}:${row.text.length}`;
 
+function utf8Length(code) {
+  if (code < 0x80) return 1;
+  if (code < 0x800) return 2;
+  return code < 0x10000 ? 3 : 4;
+}
+
 function utf8Bytes(text) {
   let bytes = 0;
-  for (const ch of text) {
-    const code = ch.codePointAt(0);
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
+  for (const ch of text) bytes += utf8Length(ch.codePointAt(0));
   return bytes;
 }
 const parsesLate = (row) => row.kind !== "user" && utf8Bytes(shownText(row)) > SYNC_MARKDOWN_BYTES;
