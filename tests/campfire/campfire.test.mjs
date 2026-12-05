@@ -63,7 +63,7 @@ function fakeHost({ props = { terminal: SAVED_CONVERSATION.terminal }, terminal 
     v_flex: () => element("v_flex"),
     "TextView.markdown": (id, text) => Object.assign(element("textview"), { viewId: id, source: text }),
     "Scrollbar.vertical": (id) => Object.assign(element("scrollbar"), { listId: id }),
-    v_virtual_list: virtualList,
+    v_virtual_list: (...args) => host.laidOut(virtualList(...args)),
     scroll: { y: 0, viewport: 0, content: 0 },
     "VirtualListScrollHandle.new": () => ({
       offset: () => ({ x: 0, y: host.scroll.y }),
@@ -71,9 +71,27 @@ function fakeHost({ props = { terminal: SAVED_CONVERSATION.terminal }, terminal 
       content_size: () => ({ width: 0, height: host.scroll.content }),
       scroll_to_bottom: () => {
         host.scrolledToBottom++;
-        host.scroll.y = Math.max(0, host.scroll.content - host.scroll.viewport);
+        if (host.scroll.drawn) host.scroll.toBottom = true;
+        else host.scroll.y = Math.max(0, host.scroll.content - host.scroll.viewport);
       },
     }),
+  };
+  // With scroll.drawn, as herdr lays a list out (gpui-base virtual_list.rs, herdr 0.1.20): its content is its items'
+  // sizes, and a scroll_to_bottom waits for the next list drawn, then brings its last item on screen with the least
+  // scroll, its top to the viewport's top where it starts above it, else its bottom to the viewport's bottom.
+  host.laidOut = (list) => {
+    const scroll = host.scroll;
+    if (!scroll.drawn) return list;
+    const sizes = Array.isArray(list.sizes) ? list.sizes : Array(list.count).fill(list.sizes);
+    scroll.content = sizes.reduce((sum, size) => sum + size, 0);
+    if (scroll.toBottom && sizes.length) {
+      const top = scroll.content - sizes.at(-1);
+      if (top < scroll.y) scroll.y = top;
+      else if (scroll.content > scroll.y + scroll.viewport) scroll.y = scroll.content - scroll.viewport;
+    }
+    scroll.toBottom = false;
+    scroll.y = Math.max(0, Math.min(scroll.y, scroll.content - scroll.viewport));
+    return list;
   };
   host.answer = async (result) => {
     const call = calls.find((c) => !c.done);
@@ -113,7 +131,13 @@ const findAll = (el, test) => (el && typeof el === "object" ? [...(test(el) ? [e
 const find = (el, test) => findAll(el, test)[0] ?? null;
 const byId = (el, id) => find(el, (e) => e.with.id?.[0] === id);
 const textOf = (el) => (typeof el === "string" ? el : el.kids.map(textOf).join(""));
-const listOf = (tree) => find(tree, (e) => e.kind === "vlist");
+// The list's rows, without the zero-high item that ends the list.
+function listOf(tree) {
+  const list = find(tree, (e) => e.kind === "vlist");
+  if (list?.getKey(list.count - 1) !== chat.END_ID) return list;
+  assert.equal(list.sizes.at(-1), 0);
+  return { ...list, count: list.count - 1, sizes: list.sizes.slice(0, -1) };
+}
 const drawnRows = (list) => list.render({ start: 0, end: list.count });
 const measuring = (tree) => findAll(byId(tree, "campfire-measure"), (e) => e.with.on_size_change && e.with.id?.[0]?.startsWith("measure-"));
 const measureWidth = (tree) => byId(tree, "campfire-measure").with.w[0];
@@ -606,6 +630,23 @@ test("at its end, the list keeps following when what it holds gets shorter, as w
   const before = host.scrolledToBottom;
   await polled(live, writing(ANSWERED));
   assert.ok(host.scrolledToBottom > before);
+});
+
+test("when an answer ends, the list stays at its end, also where the saved answer is taller than the list", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, () => 40);
+  Object.assign(host.scroll, { drawn: true, viewport: 200 });
+  await polled(live, writing(ANSWERED));
+  measureAll(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 600 : 40));
+  const atEnd = () => {
+    view.render();
+    return host.scroll.y === host.scroll.content - host.scroll.viewport;
+  };
+  assert.ok(atEnd(), "at its end while the answer is written");
+  await polled(live, LIVE_ANSWER.served.written);
+  assert.ok(atEnd(), "at the end of the saved answer, not at its start");
 });
 
 test('a thinking streams open, then folds to one line with its duration, by default and with "folds"; a click opens it, another folds it again', async () => {

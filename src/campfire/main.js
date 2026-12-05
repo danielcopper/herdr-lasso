@@ -18,6 +18,8 @@ export const WATCH_MS = 1000;
 export const FETCH_TIMEOUT_MS = 15000;
 export const LIVE_MS = 50;
 export const WORKING_ID = "campfire-working";
+// herdr's scroll_to_bottom brings the last item's top on screen: a last row taller than the list would show its start.
+export const END_ID = "campfire-end";
 const MEASURE_OFFSET = -20000;
 // gpui-kit text/state.rs MAX_SYNC_FULL_REPLACE_BYTES (v0.1.20): a longer Markdown text parses in the background.
 const SYNC_MARKDOWN_BYTES = 4096;
@@ -270,9 +272,13 @@ export default class Campfire extends View {
     return this.listWidth || COLUMN + 2 * LIST_PADDING;
   }
 
-  wrap(row, t, prefix = "row") {
+  wrap(row, t, prefix = "row", folded = this.folded(row)) {
     return h_flex().w_full().justify_center().px(LIST_PADDING).py(ROW_GAP / 2)
-      .child(div().w_full().max_w(COLUMN).child(row.id === WORKING_ID ? drawWorking(t) : drawRow(row, t, prefix, this.folded(row))));
+      .child(div().w_full().max_w(COLUMN).child(row.id === WORKING_ID ? drawWorking(t) : drawRow(row, t, prefix, folded)));
+  }
+
+  item({ row, folded }, t) {
+    return row.id === END_ID ? div() : this.wrap(row, t, "row", folded);
   }
 
   // herdr-shell materialize.rs SizeObserver (v0.1.20) reports a size only when it changes under the id: a new id asks again.
@@ -283,6 +289,10 @@ export default class Campfire extends View {
       .child(this.wrap(row, t, "measure"))
       .child(div().id(`measure-${key}:${observer}`).absolute().inset_0()
         .on_size_change((size, cx) => this.measured(row, column, width, size, cx)));
+  }
+
+  placed(row, key) {
+    return { row, folded: this.folded(row), size: (this.heights[key] ?? this.lastHeight[row.id] ?? ESTIMATED_HEIGHT) + ROW_GAP };
   }
 
   list(t) {
@@ -299,11 +309,12 @@ export default class Campfire extends View {
     const measured = rows.filter((row) => pending.has(row) || (this.late.has(row.id) && keys.get(row) in this.heights));
     const ready = this.shown || rows.slice(-NEAR_END).every((row) => keys.get(row) in this.heights);
     this.shown = ready;
-    const items = this.working() ? [...rows, { id: WORKING_ID }] : rows;
-    const sizes = items.map((row) => (row.id === WORKING_ID ? WORKING_HEIGHT : (this.heights[keys.get(row)] ?? this.lastHeight[row.id] ?? ESTIMATED_HEIGHT)) + ROW_GAP);
+    const items = rows.map((row) => this.placed(row, keys.get(row)));
+    if (this.working()) items.push({ row: { id: WORKING_ID }, size: WORKING_HEIGHT + ROW_GAP });
+    items.push({ row: { id: END_ID }, size: 0 });
     let body = v_flex().id("campfire-list").relative().flex_1().min_h(0).w_full()
       .when(!ready, (el) => el.invisible())
-      .child(v_virtual_list("campfire-rows", items.length, sizes, (i) => items[i].id, (range) => items.slice(range.start, range.end).map((row) => this.wrap(row, t)))
+      .child(v_virtual_list("campfire-rows", items.length, items.map((item) => item.size), (i) => items[i].row.id, (range) => items.slice(range.start, range.end).map((item) => this.item(item, t)))
         .track_scroll(this.scroll).on_item_click((id, cx) => this.toggle(id, cx)).size_full())
       .child(Scrollbar.vertical("campfire-rows").absolute().inset_0());
     if (measured.length) {
