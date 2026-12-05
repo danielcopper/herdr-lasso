@@ -1,8 +1,8 @@
 // Built from src/campfire/ and lib/ by `mise run build`; edit the modules there, not this file.
 
-import { View, div } from "gpui-kit";
+import { View, div, image } from "gpui-kit";
 import { Scrollbar, TextView, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { focused, props, settings, terminals, theme } from "herdr";
+import { appHome, focused, home, props, readTextFile, settings, terminals, theme } from "herdr";
 
 // ==== src/campfire/conversation.js ====
 
@@ -18,19 +18,36 @@ export function helperAddress(list, terminal) {
   return typeof label === "string" && HELPER_ADDRESS.test(label) ? label : null;
 }
 
-function conversationRequest(address) {
+function conversationRequest(address, version) {
   const [, origin, token] = HELPER_ADDRESS.exec(address);
-  return [`${origin}${CONVERSATION_PATH}`, { headers: { [TOKEN_HEADER]: token } }];
+  const asked = version === null ? "" : `?version=${version}`;
+  return [`${origin}${CONVERSATION_PATH}${asked}`, { headers: { [TOKEN_HEADER]: token } }];
 }
 
-const KINDS = new Set(["user", "answer", "output"]);
-const isRow = (row) => typeof row?.id === "string" && KINDS.has(row.kind) && typeof row.text === "string";
+const KINDS = new Set(["user", "answer", "output", "thinking"]);
+const STATES = new Set(["busy", "waiting", "idle"]);
+const isRow = (row) =>
+  typeof row?.id === "string" && KINDS.has(row.kind) && typeof row.text === "string" && (row.ms === undefined || (row.kind === "thinking" && Number.isFinite(row.ms)));
 
-function parseConversation(text) {
-  const rows = JSON.parse(text)?.rows;
-  if (!Array.isArray(rows)) throw new Error("keine Zeilen in der Antwort");
+function readRows(rows) {
   const read = rows.filter(isRow);
   return { rows: read, dropped: rows.length - read.length };
+}
+
+// Asked with the version it holds, the helper leaves the rows out: the
+// answer then has no rows of its own.
+function parseConversation(text, asked) {
+  const answer = JSON.parse(text);
+  const version = Number.isInteger(answer?.version) ? answer.version : null;
+  const rows = answer?.rows;
+  if (!Array.isArray(rows) && (version === null || version !== asked)) throw new Error("keine Zeilen in der Antwort");
+  const live = answer?.live;
+  const liveRows = readRows(Array.isArray(live?.rows) ? live.rows : []);
+  return {
+    version,
+    ...(Array.isArray(rows) ? readRows(rows) : {}),
+    live: { connected: live?.connected === true, state: STATES.has(live?.state) ? live.state : "idle", rows: liveRows.rows, dropped: liveRows.dropped },
+  };
 }
 
 function helperError(body) {
@@ -44,11 +61,11 @@ function helperError(body) {
 
 const helperFailure = (status, body) => helperError(body) || `der Helper-Prozess antwortete mit ${status}`;
 
-export async function askHelper(address) {
+export async function askHelper(address, version = null) {
   try {
-    const response = await fetch(...conversationRequest(address));
+    const response = await fetch(...conversationRequest(address, version));
     const body = await response.text();
-    return response.ok ? { status: "ready", ...parseConversation(body) } : { status: "failed", reason: helperFailure(response.status, body) };
+    return response.ok ? { status: "ready", ...parseConversation(body, version) } : { status: "failed", reason: helperFailure(response.status, body) };
   } catch (e) {
     return { status: "failed", reason: e.message };
   }
@@ -520,16 +537,87 @@ export function shownDescription(text, format) {
 
 export const BUBBLE_WIDTH = 560;
 export const TEXT_SIZE = 13.5;
+export const THINKING_SIZE = 12.5;
+export const FIRE = "mods/campfire/fire.gif";
+export const FIRE_WIDTH = 28;
+export const WORKING_HEIGHT = 24;
+export const WORKING = "Arbeitet";
+export const THINKING_NOW = "Denkt …";
+export const thought = (ms) => `Gedacht · ${Math.max(1, Math.round(ms / 1000))} s`;
 
 export const shownText = (row) => shownDescription(row.text, "markdown") ?? "";
 
-export function drawRow(row, t, prefix) {
+function drawThinking(row, t, prefix, folded) {
+  const done = row.ms !== undefined;
+  const head = done ? `${folded ? "▸" : "▾"} ${thought(row.ms)}` : THINKING_NOW;
+  return v_flex().w_full().gap(6).text_size(THINKING_SIZE).text_color(t.dim)
+    .child(div().child(head))
+    .when(!done || !folded, (el) =>
+      el.child(div().w_full().border_l(2).border_color(t.border).pl(12).py(2).child(TextView.markdown(`${prefix}-${row.id}`, shownText(row)).selectable(true))));
+}
+
+export function drawWorking(t) {
+  return h_flex().w_full().h(WORKING_HEIGHT).gap(10).items_center().text_size(THINKING_SIZE).text_color(t.working)
+    .child(image(FIRE).w(FIRE_WIDTH).h(WORKING_HEIGHT).flex_none())
+    .child(WORKING);
+}
+
+export function drawRow(row, t, prefix, folded = false) {
   if (row.kind === "user") {
     return h_flex().w_full().justify_end()
       .child(div().max_w(BUBBLE_WIDTH).px(13).py(8).rounded(14).bg(t.raised).text_size(TEXT_SIZE).text_color(t.foreground).child(row.text));
   }
+  if (row.kind === "thinking") return drawThinking(row, t, prefix, folded);
   return div().w_full().text_size(TEXT_SIZE).text_color(t.foreground)
     .child(TextView.markdown(`${prefix}-${row.id}`, shownText(row)).selectable(true));
+}
+
+// ==== lib/settings.js ====
+
+// A mod's settings file: the path as the user reads it, and the JSON object
+// it must hold.
+
+// No import of herdr: scripts/check-private.mjs loads lasso's config.js, and
+// with it this module, in plain node.
+
+export function shownPath(path, own) {
+  return own && path.startsWith(`${own}/`) ? `~${path.slice(own.length)}` : path;
+}
+
+export function readSettings(text, name) {
+  if (text === null || text === undefined) return { settings: {}, errors: [] };
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return { settings: null, errors: [`${name} ist kein gültiges JSON: ${e.message}`] };
+  }
+  const object = raw !== null && typeof raw === "object" && !Array.isArray(raw);
+  return object ? { settings: raw, errors: [] } : { settings: null, errors: [`${name}: Oben muss ein Objekt stehen`] };
+}
+
+// ==== src/campfire/settings.js ====
+
+// The chat's settings file, campfire/settings.json in herdr's configuration
+// folder. Its one setting, thinking: "shown" (a thinking stays open),
+// "folds" (it folds to one line once it ends) or "hidden" (left out).
+
+export const SETTINGS_FOLDER = "campfire";
+export const THINKING = ["shown", "folds", "hidden"];
+export const CHAT_DEFAULTS = { thinking: "folds" };
+
+// `read`: { text } (null: no file) or { error }; `name`: the file as the
+// user reads it. A problem leaves the defaults in force.
+export function chatSettings(read, name) {
+  if ("error" in read) return { chosen: CHAT_DEFAULTS, problem: `${name} ließ sich nicht lesen: ${read.error}` };
+  const { settings, errors } = readSettings(read.text, name);
+  if (!settings) return { chosen: CHAT_DEFAULTS, problem: errors[0] };
+  const thinking = settings.thinking ?? CHAT_DEFAULTS.thinking;
+  if (!THINKING.includes(thinking)) {
+    const allowed = THINKING.map((v) => `"${v}"`).join(", ").replace(/, ([^,]*)$/, " oder $1");
+    return { chosen: CHAT_DEFAULTS, problem: `„thinking“ in ${name} ist ${JSON.stringify(thinking)}, nicht ${allowed}; es gilt "${CHAT_DEFAULTS.thinking}"` };
+  }
+  return { chosen: { thinking }, problem: "" };
 }
 
 // ==== lib/zoom.js ====
@@ -551,6 +639,8 @@ export const NEAR_END = 12;
 export const ESTIMATED_HEIGHT = 44;
 export const WATCH_MS = 1000;
 export const FETCH_TIMEOUT_MS = 15000;
+export const LIVE_MS = 50;
+export const WORKING_ID = "campfire-working";
 const MEASURE_OFFSET = -20000;
 // gpui-kit text/state.rs MAX_SYNC_FULL_REPLACE_BYTES (v0.1.20): a longer Markdown text parses in the background.
 const SYNC_MARKDOWN_BYTES = 4096;
@@ -562,9 +652,11 @@ export const NOTICES = {
   empty: "Noch keine Nachrichten.",
   failed: (reason) => `Das Gespräch ist nicht erreichbar: ${reason}`,
   dropped: (n) => (n === 1 ? "1 Zeile des Gesprächs war nicht lesbar und fehlt." : `${n} Zeilen des Gesprächs waren nicht lesbar und fehlen.`),
+  noLive: "Live-Updates fehlen: campfire-claude meldet sich nicht. Das Gespräch zeigt den gespeicherten Stand.",
 };
 
-const measureKey = (row) => `${row.id}:${row.text.length}`;
+const NO_LIVE = { connected: false, state: "idle", rows: [], dropped: 0 };
+const errorLine = (e) => String(e?.message ?? e).split("\n")[0];
 
 function utf8Length(code) {
   if (code < 0x80) return 1;
@@ -586,8 +678,16 @@ export default class Campfire extends View {
     this.status = this.terminal ? "noHelper" : "noTerminal";
     this.reason = "";
     this.rows = [];
+    this.saved = [];
+    this.savedDropped = 0;
+    this.version = null;
+    this.live = NO_LIVE;
+    this.polling = 0;
+    this.flipped = new Set();
+    this.chosen = CHAT_DEFAULTS;
+    this.settingsProblem = "";
+    this.readingSettings = false;
     this.late = new Set();
-    this.dropped = 0;
     this.heights = {};
     this.lastHeight = {};
     this.reports = {};
@@ -604,12 +704,50 @@ export default class Campfire extends View {
 
   watch(cx) {
     this.trackFollow();
+    this.readSettings(cx);
     if (!this.terminal) return;
     const address = helperAddress(terminals(), this.terminal);
-    if (address === this.address) return;
+    if (address === this.address) return this.poll(address, cx);
     this.address = address;
     if (address) this.load(address, cx);
     else this.show({ status: "noHelper" }, cx);
+  }
+
+  readSettings(cx) {
+    if (this.readingSettings) return;
+    this.readingSettings = true;
+    const path = `${appHome()}/${SETTINGS_FOLDER}/settings.json`;
+    cx.spawn(async (cx) => {
+      const read = await readTextFile(path).then((text) => ({ text }), (e) => ({ error: errorLine(e) }));
+      this.readingSettings = false;
+      const { chosen, problem } = chatSettings(read, shownPath(path, home()));
+      if (chosen.thinking === this.chosen.thinking && problem === this.settingsProblem) return;
+      this.chosen = chosen;
+      this.settingsProblem = problem;
+      this.takeRows();
+      cx.notify();
+    });
+  }
+
+  // While the session is busy the chat asks again after LIVE_MS, else at the
+  // next watch; one request at a time, a new one once it is overdue.
+  poll(address, cx) {
+    if (!address || address !== this.address || this.status !== "ready") return;
+    const started = Date.now();
+    if (this.polling && started - this.polling < FETCH_TIMEOUT_MS) return;
+    this.polling = started;
+    cx.spawn(async (cx) => {
+      const next = await askHelper(address, this.version);
+      if (this.polling !== started) return;
+      this.polling = 0;
+      if (this.address !== address) return;
+      if (next.status === "ready") this.update(next, cx);
+      this.pollSoon(address, cx);
+    });
+  }
+
+  pollSoon(address, cx) {
+    if (this.live.state === "busy") cx.timer.after(LIVE_MS, (cx) => this.poll(address, cx));
   }
 
   load(address, cx) {
@@ -618,23 +756,87 @@ export default class Campfire extends View {
     cx.spawn(async (cx) => {
       const late = cx.sleep(FETCH_TIMEOUT_MS).then(() => ({ status: "failed", reason: `keine Antwort nach ${FETCH_TIMEOUT_MS / 1000} s` }));
       const next = await Promise.race([askHelper(address), late]);
-      if (this.address === address) this.show(next, cx);
+      if (this.address !== address) return;
+      this.show(next, cx);
+      this.pollSoon(address, cx);
     });
   }
 
-  show({ status, rows = [], dropped = 0, reason = "" }, cx) {
+  show({ status, rows = [], dropped = 0, reason = "", version = null, live = NO_LIVE }, cx) {
     this.status = status;
     this.reason = reason;
-    this.rows = rows;
-    this.late = new Set(rows.filter(parsesLate).map((row) => row.id));
-    this.dropped = dropped;
+    this.saved = rows;
+    this.savedDropped = dropped;
+    this.version = version;
+    this.live = live;
+    this.polling = 0;
+    this.flipped = new Set();
     this.heights = {};
     this.lastHeight = {};
     this.reports = {};
+    this.takeRows();
     this.shown = false;
     this.follow = true;
     this.scroll.scroll_to_bottom();
     cx.notify();
+  }
+
+  update({ rows, dropped, version, live }, cx) {
+    if (rows) {
+      this.saved = rows;
+      this.savedDropped = dropped;
+    }
+    this.version = version;
+    this.live = live;
+    this.takeRows();
+    if (this.follow) this.scroll.scroll_to_bottom();
+    cx.notify();
+  }
+
+  get dropped() {
+    return this.savedDropped + this.live.dropped;
+  }
+
+  // A row that takes the place of one gone with its kind and text (a live
+  // answer once saved) keeps that one's height.
+  takeRows() {
+    const before = this.rows;
+    const all = [...this.saved, ...this.live.rows];
+    this.rows = this.chosen.thinking === "hidden" ? all.filter((row) => row.kind !== "thinking") : all;
+    this.late = new Set(this.rows.filter(parsesLate).map((row) => row.id));
+    const ids = new Set(this.rows.map((row) => row.id));
+    const gone = before.filter((row) => !ids.has(row.id));
+    if (!gone.length) return;
+    for (const row of this.rows) {
+      if (row.id in this.lastHeight) continue;
+      const was = gone.find((g) => g.kind === row.kind && g.text === row.text);
+      if (!was || !(was.id in this.lastHeight)) continue;
+      this.lastHeight[row.id] = this.lastHeight[was.id];
+      const key = this.measureKey(was);
+      if (key in this.heights) this.heights[this.measureKey(row)] = this.heights[key];
+    }
+  }
+
+  folded(row) {
+    return row.kind === "thinking" && row.ms !== undefined && (this.chosen.thinking === "folds") !== this.flipped.has(row.id);
+  }
+
+  toggle(id, cx) {
+    const row = this.rows.find((r) => r.id === id);
+    if (row?.kind !== "thinking" || row.ms === undefined) return;
+    if (this.flipped.has(id)) this.flipped.delete(id);
+    else this.flipped.add(id);
+    cx.notify();
+  }
+
+  measureKey(row) {
+    const key = `${row.id}:${row.text.length}`;
+    if (row.kind !== "thinking") return key;
+    return `${key}:${row.ms === undefined ? "now" : this.folded(row) ? "folded" : "open"}`;
+  }
+
+  working() {
+    return this.status === "ready" && this.live.connected && this.live.state === "busy";
   }
 
   trackFollow() {
@@ -654,7 +856,7 @@ export default class Campfire extends View {
   // herdr reports window pixels: scaling by the given width over the reported
   // one undoes the zoom.
   measured(row, column, width, size, cx) {
-    const key = measureKey(row);
+    const key = this.measureKey(row);
     if (column !== this.measuredColumn) return;
     const height = (size.width > 0 ? (size.height * width) / size.width : size.height) - ROW_GAP;
     const last = this.reports[key];
@@ -675,12 +877,12 @@ export default class Campfire extends View {
 
   wrap(row, t, prefix = "row") {
     return h_flex().w_full().justify_center().px(LIST_PADDING).py(ROW_GAP / 2)
-      .child(div().w_full().max_w(COLUMN).child(drawRow(row, t, prefix)));
+      .child(div().w_full().max_w(COLUMN).child(row.id === WORKING_ID ? drawWorking(t) : drawRow(row, t, prefix, this.folded(row))));
   }
 
   // herdr-shell materialize.rs SizeObserver (v0.1.20) reports a size only when it changes under the id: a new id asks again.
   measure(row, t, column, width) {
-    const key = measureKey(row);
+    const key = this.measureKey(row);
     const observer = key in this.heights ? "watched" : (this.reports[key]?.round ?? 0);
     return div().id(`measure-${key}`).relative().w(width).flex_none()
       .child(this.wrap(row, t, "measure"))
@@ -697,15 +899,17 @@ export default class Campfire extends View {
       this.reports = {};
       this.measuredColumn = column;
     }
-    const pending = new Set(rows.filter((row) => !(measureKey(row) in this.heights)).slice(-MEASURE_BATCH));
-    const measured = rows.filter((row) => pending.has(row) || (this.late.has(row.id) && measureKey(row) in this.heights));
-    const ready = this.shown || rows.slice(-NEAR_END).every((row) => measureKey(row) in this.heights);
+    const keys = new Map(rows.map((row) => [row, this.measureKey(row)]));
+    const pending = new Set(rows.filter((row) => !(keys.get(row) in this.heights)).slice(-MEASURE_BATCH));
+    const measured = rows.filter((row) => pending.has(row) || (this.late.has(row.id) && keys.get(row) in this.heights));
+    const ready = this.shown || rows.slice(-NEAR_END).every((row) => keys.get(row) in this.heights);
     this.shown = ready;
-    const sizes = rows.map((row) => (this.heights[measureKey(row)] ?? this.lastHeight[row.id] ?? ESTIMATED_HEIGHT) + ROW_GAP);
+    const items = this.working() ? [...rows, { id: WORKING_ID }] : rows;
+    const sizes = items.map((row) => (row.id === WORKING_ID ? WORKING_HEIGHT : (this.heights[keys.get(row)] ?? this.lastHeight[row.id] ?? ESTIMATED_HEIGHT)) + ROW_GAP);
     let body = v_flex().id("campfire-list").relative().flex_1().min_h(0).w_full()
       .when(!ready, (el) => el.invisible())
-      .child(v_virtual_list("campfire-rows", rows.length, sizes, (i) => rows[i].id, (range) => rows.slice(range.start, range.end).map((row) => this.wrap(row, t)))
-        .track_scroll(this.scroll).size_full())
+      .child(v_virtual_list("campfire-rows", items.length, sizes, (i) => items[i].id, (range) => items.slice(range.start, range.end).map((row) => this.wrap(row, t)))
+        .track_scroll(this.scroll).on_item_click((id, cx) => this.toggle(id, cx)).size_full())
       .child(Scrollbar.vertical("campfire-rows").absolute().inset_0());
     if (measured.length) {
       body = body.child(v_flex().id("campfire-measure").absolute().top(0).left(MEASURE_OFFSET).w(width)
@@ -725,17 +929,25 @@ export default class Campfire extends View {
       .child(div().max_w(COLUMN).text_size(13).text_color(t.muted).child(this.noticeText()));
   }
 
-  droppedLine(t) {
-    return h_flex().id("campfire-dropped").w_full().justify_center().px(LIST_PADDING).py(6).flex_none()
-      .child(div().max_w(COLUMN).text_size(12).text_color(t.muted).child(NOTICES.dropped(this.dropped)));
+  line(id, text, t) {
+    return h_flex().id(id).w_full().justify_center().px(LIST_PADDING).py(6).flex_none()
+      .child(div().max_w(COLUMN).text_size(12).text_color(t.muted).child(text));
+  }
+
+  noLiveStrip(t) {
+    return h_flex().id("campfire-no-live").w_full().px(LIST_PADDING).py(8).flex_none().bg(t.raised).border_t(1).border_color(t.border)
+      .text_size(12.5).text_color(t.muted).child(NOTICES.noLive);
   }
 
   render() {
     const t = theme();
-    const shown = this.status === "ready" && this.rows.length > 0;
+    const ready = this.status === "ready";
+    const shown = ready && (this.rows.length > 0 || this.working());
     return v_flex().id("campfire").size_full().bg(t.surface)
       .on_size_change((size, cx) => this.resize(size, cx))
       .child(shown ? this.list(t) : this.notice(t))
-      .when(shown && this.dropped > 0, (el) => el.child(this.droppedLine(t)));
+      .when(shown && this.dropped > 0, (el) => el.child(this.line("campfire-dropped", NOTICES.dropped(this.dropped), t)))
+      .when(Boolean(this.settingsProblem), (el) => el.child(this.line("campfire-settings", this.settingsProblem, t)))
+      .when(ready && !this.live.connected, (el) => el.child(this.noLiveStrip(t)));
   }
 }

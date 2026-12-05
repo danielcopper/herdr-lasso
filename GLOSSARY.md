@@ -41,9 +41,30 @@ _Avoid_: transcript view, log
 
 **Conversation** ("Gespräch"):\
 What the chat shows of a session: its **rows**, each a message typed at the prompt, or a slash command or a shell
-command (`!`) run there, drawn as a **bubble**, or an answer's text or what a built-in or shell command wrote, drawn as
-Markdown (a shell command's as a code block). Tool steps, thinking and the session's own notes are not part of it.\
+command (`!`) run there, drawn as a **bubble**, an answer's text or what a built-in or shell command wrote, drawn as
+Markdown (a shell command's as a code block), or a **thinking**. Tool steps and the session's own notes are not part of
+it.\
 _Avoid_: transcript (that is Claude Code's file), history
+
+**Thinking** ("Denkt …", "Gedacht"):\
+What the model thought before an answer, as a row: open while it lasts, then, as campfire's settings file says, open,
+folded to one line with its duration, or left out. It exists only live: the helper process keeps each one it was told
+of, before the answer it led to, for as long as it runs; Claude Code's file holds none.\
+_Avoid_: reasoning
+
+**Live row**:\
+A row of the turn under way that Claude Code's file does not hold yet, a thinking or an answer's text so far, as
+campfire-claude **reports** it to the helper process piece by piece; once the file holds the answer, its saved row takes
+the live row's place.\
+_Avoid_: stream, draft
+
+**Working line** ("Arbeitet"):\
+The line below the newest row with campfire's small fire, while the session is busy.\
+_Avoid_: spinner, loader
+
+**campfire's settings file**:\
+`~/.config/herdr-app/campfire/settings.json`, this machine's alone: `thinking` (`"shown"`, `"folds"` or `"hidden"`). The
+chat reads it every second.
 
 **Helper process**:\
 The process campfire-claude starts with an interactive Claude Code session in a herdr terminal and ends with it; it
@@ -51,9 +72,9 @@ serves the session's conversation on `127.0.0.1` and names its address and token
 _Avoid_: server, daemon, sidecar
 
 **Recorded sequence**:\
-A session's transcript lines and the conversation the helper process serves for them, in
-`plugins/<name>/tests/sequences/`: the helper's and the chat's tests run on the same ones, and the Claude Code mod's
-tests take their terminal from them.\
+A session's transcript lines, what the Claude Code mod reports of a turn, and the conversation the helper process serves
+for them, in `plugins/<name>/tests/sequences/conversation.ts`: the helper's, the chat's and the Claude Code mod's tests
+run on the same ones.\
 _Avoid_: fixture, sample
 
 ### Where the board shows

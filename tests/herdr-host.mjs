@@ -292,5 +292,5 @@ export function catppuccinTheme() {
     ? { raised: mix(bg, "#000000", 0.035), selected: "#00000012", border: "#00000017", chrome: mix(bg, "#e8e8e2", 0.6) }
     : { raised: mix(bg, "#ffffff", 0.09), selected: "#ffffff17", border: "#ffffff18", chrome: mix(bg, "#000000", 0.32) };
   const ansi = Object.fromEntries(file.ansi.map((c, i) => [`ansi${i}`, c]));
-  return { ...ansi, background: bg, surface: bg, foreground: fg, ...panels, muted: mix(bg, fg, light ? 0.66 : 0.6), dim: mix(bg, fg, light ? 0.46 : 0.38), accent: file.ansi[4], ...file.colors };
+  return { ...ansi, background: bg, surface: bg, foreground: fg, ...panels, muted: mix(bg, fg, light ? 0.66 : 0.6), dim: mix(bg, fg, light ? 0.46 : 0.38), accent: file.ansi[4], working: file.ansi[3], ...file.colors };
 }
