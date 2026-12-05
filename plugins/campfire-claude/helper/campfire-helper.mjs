@@ -77,10 +77,11 @@ function shellRowOf(line, text) {
   return output ? { id: line.uuid, kind: "output", text: codeBlock(output) } : null;
 }
 
-const textOf = (content) =>
-  typeof content === "string"
-    ? content
-    : (Array.isArray(content) ? content : []).filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
+function textOf(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
+}
 
 // Claude Code saves a built-in command and its output as system rows, or as user
 // rows without an origin; an output for the terminal only (isDisplayOnly) is
@@ -96,21 +97,23 @@ function commandRowOf(line, text, displayOnly) {
   return output ? { id: line.uuid, kind: "output", text: hardBreaks(output) } : null;
 }
 
+function userRowOf(line, displayOnly) {
+  const text = textOf(line.message?.content);
+  if (line.isMeta) return displayOnly.has(line.parentUuid) && text.trim() ? { id: line.uuid, kind: "output", text } : null;
+  if (line.origin?.kind === "human") {
+    const typed = commandOf(text);
+    return typed.trim() ? { id: line.uuid, kind: "user", text: typed } : null;
+  }
+  if (line.origin) return null;
+  return SHELL.test(text) ? shellRowOf(line, text) : commandRowOf(line, text, displayOnly);
+}
+
 function rowOf(line, displayOnly) {
   if (line.isSidechain || typeof line.uuid !== "string" || !line.uuid) return null;
   if (line.type === "system" && line.subtype === "local_command" && typeof line.content === "string") {
     return commandRowOf(line, line.content, displayOnly);
   }
-  if (line.type === "user") {
-    const text = textOf(line.message?.content);
-    if (line.isMeta) return displayOnly.has(line.parentUuid) && text.trim() ? { id: line.uuid, kind: "output", text } : null;
-    if (line.origin?.kind === "human") {
-      const typed = commandOf(text);
-      return typed.trim() ? { id: line.uuid, kind: "user", text: typed } : null;
-    }
-    if (line.origin) return null;
-    return SHELL.test(text) ? shellRowOf(line, text) : commandRowOf(line, text, displayOnly);
-  }
+  if (line.type === "user") return userRowOf(line, displayOnly);
   if (line.type === "assistant") {
     const text = textOf(line.message?.content);
     return text.trim() ? { id: line.uuid, kind: "answer", text } : null;
@@ -147,7 +150,10 @@ async function readConversation(path) {
 function hc(args) {
   const r = spawnSync("hc", args, { encoding: "utf8", timeout: 10000 });
   if (r.error) throw new Error(`hc ${args[0]}: ${r.error.message}`);
-  if (r.status !== 0) throw new Error(`hc ${args[0]}: ${(r.stderr || r.stdout).trim() || `exit ${r.status}`}`);
+  if (r.status !== 0) {
+    const said = (r.stderr || r.stdout).trim() || `exit ${r.status}`;
+    throw new Error(`hc ${args[0]}: ${said}`);
+  }
   return r.stdout;
 }
 
@@ -221,7 +227,9 @@ async function main() {
   if (parent > 0) setInterval(() => alive(parent) || end(), PARENT_POLL_MS);
 }
 
-main().catch((e) => {
+try {
+  await main();
+} catch (e) {
   process.stderr.write(`${e.message}\n`);
   process.exit(1);
-});
+}
