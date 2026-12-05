@@ -53,6 +53,7 @@ export default class Campfire extends View {
     this.address = null;
     this.status = this.terminal ? "noHelper" : "noTerminal";
     this.reason = "";
+    this.unreachable = "";
     this.rows = [];
     this.saved = [];
     this.savedDropped = 0;
@@ -105,8 +106,6 @@ export default class Campfire extends View {
     });
   }
 
-  // While the session is busy the chat asks again after LIVE_MS, else at the
-  // next watch; one request at a time, a new one once it is overdue.
   poll(address, cx) {
     if (!address || address !== this.address || this.status !== "ready") return;
     const started = Date.now();
@@ -118,6 +117,7 @@ export default class Campfire extends View {
       this.polling = 0;
       if (this.address !== address) return;
       if (next.status === "ready") this.update(next, cx);
+      else this.lost(next.reason, cx);
       this.pollSoon(address, cx);
     });
   }
@@ -141,6 +141,7 @@ export default class Campfire extends View {
   show({ status, rows = [], dropped = 0, reason = "", version = null, live = NO_LIVE }, cx) {
     this.status = status;
     this.reason = reason;
+    this.unreachable = "";
     this.saved = rows;
     this.savedDropped = dropped;
     this.version = version;
@@ -158,7 +159,8 @@ export default class Campfire extends View {
   }
 
   update({ rows, dropped, version, live }, cx) {
-    if (!rows && version === this.version && JSON.stringify(live) === JSON.stringify(this.live)) return;
+    if (!rows && !this.unreachable && version === this.version && JSON.stringify(live) === JSON.stringify(this.live)) return;
+    this.unreachable = "";
     if (rows) {
       this.saved = rows;
       this.savedDropped = dropped;
@@ -167,6 +169,13 @@ export default class Campfire extends View {
     this.live = live;
     this.takeRows();
     this.keepAtEnd();
+    cx.notify();
+  }
+
+  lost(reason, cx) {
+    this.unreachable = reason;
+    this.live = { ...NO_LIVE, connected: this.live.connected };
+    this.takeRows();
     cx.notify();
   }
 
@@ -332,6 +341,7 @@ export default class Campfire extends View {
       .on_size_change((size, cx) => this.resize(size, cx))
       .child(shown ? this.list(t) : this.notice(t))
       .when(shown && this.dropped > 0, (el) => el.child(this.line("campfire-dropped", NOTICES.dropped(this.dropped), t)))
+      .when(ready && Boolean(this.unreachable), (el) => el.child(this.line("campfire-unreachable", NOTICES.failed(this.unreachable), t)))
       .when(Boolean(this.settingsProblem), (el) => el.child(this.line("campfire-settings", this.settingsProblem, t)))
       .when(ready && !this.live.connected, (el) => el.child(this.noLiveStrip(t)));
   }

@@ -29,7 +29,9 @@ campfire is in beta: what it shows and how it behaves may still change between r
 - Without a conversation a line in the middle says why: no terminal, no helper process of campfire-claude for the
   terminal, loading, not reachable (with the helper's or fetch's reason, or after 15 s without an answer), or no
   messages yet. Rows of the conversation it could not read it counts, in a line below the list, or in its place where it
-  could read none. A problem with the settings file it names in a line below the list, and thinking then folds.
+  could read none. A problem with the settings file it names in a line below the list, and thinking then folds. Where
+  the helper process stops answering once the conversation shows, a line below the list says why, the rows of the turn
+  under way and the working line go, and the chat asks again every second.
 
 ## Settings
 

@@ -692,6 +692,25 @@ test("while the session is busy the chat asks again after a short while; idle, a
   assert.equal(host.calls.filter((c) => !c.done).length, 1);
 });
 
+test("when the helper process stops answering, the chat keeps the saved conversation, names why in a line below it, drops the live rows and the working line, and asks again only at the next watch; once it answers, the line goes", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  await polled(live, LIVE_ANSWER.served.writing);
+  await cx.fire();
+  await host.answer(new Error("connection refused"));
+  const tree = view.render();
+  assert.deepEqual(shown(view), SAVED_SHOWN);
+  assert.equal(textOf(byId(tree, "campfire-unreachable")), chat.NOTICES.failed("connection refused"));
+  assert.equal(byId(tree, "campfire-no-live"), null);
+  assert.equal(cx.later.length, 0, "no sooner than the next watch");
+  await cx.tick();
+  await host.answer({ status: 500, body: JSON.stringify({ error: "boom" }) });
+  assert.equal(textOf(byId(view.render(), "campfire-unreachable")), chat.NOTICES.failed("boom"));
+  await polled(live, LIVE_ANSWER.served.writing, false);
+  assert.equal(byId(view.render(), "campfire-unreachable"), null);
+  assert.deepEqual(shown(view).slice(-2), [ANSWERED, "[mods/campfire/fire.gif] | Arbeitet"]);
+});
+
 test("with no message from the Claude Code mod the chat shows the saved conversation, follows its changes, and says that live updates are missing", async () => {
   const { view, cx, host } = await loadedChat();
   const tree = view.render();
