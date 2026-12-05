@@ -662,8 +662,10 @@ test("the chat names a problem of its settings file in a line below the conversa
     else assert.equal(said, problem);
     assert.deepEqual(shown(live.view).slice(-3, -1), ["▸ Gedacht · 3 s", "▸ Gedacht · 9 s"]);
   }
-  const fine = await liveChat({ settingsText: '{"thinking":"folds"}' });
-  assert.equal(byId(fine.view.render(), "campfire-settings"), null);
+  for (const settingsText of [null, "{}", '{"thinking":"folds"}']) {
+    const fine = await liveChat({ settingsText });
+    assert.equal(byId(fine.view.render(), "campfire-settings"), null, String(settingsText));
+  }
 });
 
 test("the working line with the fire stands below the newest row while the session is busy, and goes when it is idle", async () => {
@@ -725,4 +727,89 @@ test("with no message from the Claude Code mod the chat shows the saved conversa
   await host.answer(ok(JSON.stringify({ version: 2, live: { connected: true, state: "idle", rows: [] } })));
   assert.equal(byId(view.render(), "campfire-no-live"), null);
   assert.equal(shown(view).at(-1), "Noch da?");
+});
+
+test("a click that opens or folds a thinking measures it again, and the list takes its new height", async () => {
+  const live = await liveChat();
+  const { view, cx } = live;
+  await polled(live, LIVE_ANSWER.served.writing);
+  measureAll(view, cx, () => 40);
+  const sizeOf = (id) => {
+    const list = listOf(view.render());
+    return list.sizes[[...Array(list.count).keys()].find((i) => list.getKey(i) === id)];
+  };
+  const click = (id) => cx.call((own) => listOf(view.render()).with.on_item_click[0](id, own));
+  assert.equal(sizeOf("thinking-1"), 40 + chat.ROW_GAP);
+  click("thinking-1");
+  assert.ok(measuring(view.render()).map(rowIdOf).includes("thinking-1"), "measured open");
+  measureAll(view, cx, (el) => (rowIdOf(el) === "thinking-1" ? 90 : 40));
+  assert.equal(sizeOf("thinking-1"), 90 + chat.ROW_GAP);
+  click("thinking-1");
+  assert.equal(sizeOf("thinking-1"), 40 + chat.ROW_GAP, "folded, at its folded height again");
+});
+
+test("a saved answer whose text differs from the live one it replaces is measured anew, not given the live row's height", async () => {
+  const live = await liveChat();
+  const { view, cx } = live;
+  resized(view.render(), { width: 500, height: 800 }, cx);
+  measureAll(view, cx, () => 40);
+  await polled(live, writing("Etwas anderes."));
+  measureAll(view, cx, (el) => (rowIdOf(el) === "answer-1" ? 66 : 40));
+  await polled(live, LIVE_ANSWER.served.written);
+  const tree = view.render();
+  assert.ok(measuring(tree).map(rowIdOf).includes("a9"));
+  assert.notEqual(listOf(tree).sizes.at(-1), 66 + chat.ROW_GAP);
+});
+
+test("a busy session with no rows yet shows the working line, not the line of an empty conversation", async () => {
+  const { view } = await liveChat({}, { version: 1, rows: [], live: { connected: true, state: "busy", rows: [] } });
+  const tree = view.render();
+  assert.equal(byId(tree, "campfire-notice"), null);
+  const list = listOf(tree);
+  assert.deepEqual([list.count, list.getKey(0)], [1, chat.WORKING_ID]);
+});
+
+test("the strip that live updates are missing stands only below a conversation: not without a terminal or a helper process, while it loads, or where the helper cannot be reached", async () => {
+  const strip = (view) => byId(view.render(), "campfire-no-live");
+  const lone = await openChat({ props: {}, focus: { terminal: null } });
+  assert.equal(strip(lone.view), null, "no terminal");
+  const { view, cx, host } = await openChat({ labels: {} });
+  assert.equal(strip(view), null, "no helper process");
+  host.terminalList[0].labels[LABEL] = ADDRESS;
+  await cx.tick();
+  assert.equal(strip(view), null, "loading");
+  await host.answer(new Error("connection refused"));
+  assert.equal(strip(view), null, "not reachable");
+});
+
+test("the chat counts the live rows it cannot read with the saved ones, a duration on a row that is no thinking among them", async () => {
+  const rows = [...LIVE_ANSWER.served.thinking.rows, { id: "x1", kind: "answer", text: "Mit Dauer", ms: 5 }];
+  const liveRows = [{ id: "answer-1", kind: "answer", text: "Ja", ms: 5 }, { id: "thinking-1", kind: "thinking", text: "Hm", ms: 5 }];
+  const { view } = await liveChat({}, { version: 1, rows, live: { connected: true, state: "idle", rows: liveRows } });
+  assert.equal(textOf(byId(view.render(), "campfire-dropped")), chat.NOTICES.dropped(2));
+  assert.deepEqual(shown(view).slice(-2), [SAVED_SHOWN.at(-1), "▸ Gedacht · 1 s"]);
+});
+
+test("a request that gets no answer holds the next ones back until it is overdue; then the chat asks anew, and the late answer is dropped", async () => {
+  const live = await liveChat();
+  const { view, cx, host } = live;
+  const open = () => host.calls.filter((c) => !c.done).length;
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  try {
+    await cx.fire();
+    assert.equal(open(), 1);
+    await cx.tick();
+    assert.equal(open(), 1, "one at a time");
+    clock += chat.FETCH_TIMEOUT_MS;
+    await cx.tick();
+    assert.equal(open(), 2, "asked anew once overdue");
+    await host.answer(ok(JSON.stringify(writing("Spät."))));
+    assert.ok(!shown(view).includes("Spät."), "the late answer is dropped");
+    await host.answer(ok(JSON.stringify(writing("Ja: "))));
+    assert.ok(shown(view).includes("Ja: "));
+  } finally {
+    Date.now = realNow;
+  }
 });

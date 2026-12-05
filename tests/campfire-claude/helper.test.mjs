@@ -226,6 +226,38 @@ test("where a report goes missing, the turn under way leaves the live rows and t
   assert.deepEqual(get(address).body.live.rows, [{ id: "thinking-2", kind: "thinking", text: "Weiter." }]);
 });
 
+test("an answer of the same text as one the session file held before its turn began stays live until the file holds the new one", async () => {
+  const { session } = LIVE_ANSWER;
+  const helper = startHelper({ lines: session.asked });
+  const address = await addressOf(helper);
+  const again = SAVED_CONVERSATION.conversation.rows.find((r) => r.id === "a5").text;
+  report(address, [
+    { type: "hello", state: "busy" },
+    { type: "turn", turn: "t1", at: 0 },
+    { type: "text", turn: "t1", step: 0, index: 0, text: again, at: 1000 },
+    { type: "stop", turn: "t1", step: 0, at: 2000 },
+    { type: "end", turn: "t1", at: 3000 },
+  ]);
+  assert.deepEqual(get(address).body.live.rows, [{ id: "answer-1", kind: "answer", text: again }]);
+  const saved = session.written.at(-1);
+  helper.write([...session.asked, { ...saved, message: { ...saved.message, content: [{ type: "text", text: again }] } }]);
+  const { rows, live } = get(address).body;
+  assert.deepEqual([rows.at(-1), live.rows], [{ id: "a9", kind: "answer", text: again }, []]);
+});
+
+test("a thinking whose turn goes on stays live while no answer follows it yet, then stands before the answer it led to", async () => {
+  const { reported, served, session } = LIVE_ANSWER;
+  const helper = startHelper({ lines: session.asked });
+  const address = await addressOf(helper);
+  const stopped = reported.findIndex((e) => e.type === "stop") + 1;
+  report(address, reported.slice(0, stopped));
+  const { rows, live } = get(address).body;
+  assert.deepEqual([rows, live.rows], [served.thinking.rows, [served.writing.live.rows[0]]]);
+  report(address, reported.slice(stopped));
+  helper.write(session.written);
+  assert.deepEqual(get(address), { status: 200, body: served.written });
+});
+
 test("the helper process refuses a report of more than 4 MiB, and one that asks with a key it does not know", async () => {
   const helper = startHelper();
   const address = await addressOf(helper);

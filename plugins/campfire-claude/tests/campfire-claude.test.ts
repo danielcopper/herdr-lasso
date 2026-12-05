@@ -7,9 +7,9 @@ const TRANSCRIPT = '/home/sample-user/.claude/projects/-home-sample-user-Repos-t
 const SESSION_ENV = { CLAUDE_PID: '4242', CLAUDE_CODE_SESSION_ID: '0b6c1f2e' }
 
 type Spawned = { argv: readonly string[]; env: Readonly<Record<string, string>> | undefined; ended: boolean }
-// How a spawned child goes: `refused`, node does not start; `exits`, it
-// writes `stderr` and ends with `code` (and `signal`); else it writes
-// `stdout`, its pieces in turn, and runs until ended.
+// How a spawned child goes: `refused`, node does not start; else it
+// writes `stdout`, its pieces in turn, then with `exits` writes `stderr`
+// and ends with `code` (and `signal`), or runs until ended.
 type Child = { refused?: string; exits?: { stderr: string; code: number | null; signal?: string }; stdout?: string[] }
 // The test runner's own timer; the engine's types leave it out.
 declare function setTimeout(handler: () => void, ms: number): unknown
@@ -77,11 +77,11 @@ function session(
     spawned.push(started)
     try {
       if (child.refused) throw new Error(child.refused)
+      for (const text of child.stdout ?? []) yield { stream: 'stdout', text }
       if (child.exits) {
         yield { stream: 'stderr', text: child.exits.stderr }
         return { value: { code: child.exits.code, signal: child.exits.signal ?? null } }
       }
-      for (const text of child.stdout ?? []) yield { stream: 'stdout', text }
       await new Promise<void>((resolve) => next.signal.addEventListener('abort', () => resolve()))
     } finally {
       started.ended = true
@@ -420,6 +420,18 @@ test("where the session's clock fails, the turn and its answer go on unchanged, 
   expect(timed.map((e) => e.type)).toEqual(LIVE_ANSWER.reported.filter((e) => 'at' in e).map((e) => e.type))
   expect(new Set(timed.map((e) => e.at)).size).toBe(1)
   expect(engine.logged.some((l) => l.to === 'debug' && l.text.includes('clock gone'))).toBe(true)
+})
+
+test('once the helper process has ended, the mod reports nothing more, and the answer streams on unchanged', async ($, on) => {
+  const time = { now: 0 }
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, { ...serving(SAVED_CONVERSATION.address), exits: { stderr: 'campfire-helper: the session ended\n', code: 0 } }, undefined, undefined, time)
+  model(on, time)
+  await $.session.start(start)
+  await engine.settle()
+  const before = engine.posted.length
+  const steps = await liveTurn($, engine, time)
+  expect(engine.posted.length).toBe(before)
+  expect(steps.map((s) => s.chunks)).toEqual(LIVE_ANSWER.steps.map((s) => s.chunks.map((c) => c.chunk)))
 })
 
 test('after /clear the reports go to the new helper process alone', async ($, on) => {
