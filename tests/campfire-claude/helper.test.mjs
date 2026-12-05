@@ -191,6 +191,12 @@ test("what a ! command wrote is served as a terminal shows it: every escape sequ
       wrote("w5", "Downloading  10%\rDownloading 100%\r\ndone\r\n"),
       wrote("w6", "50%\r100%\r"),
       wrote("w7", "\n M src/time.js\n?? notes.md\n"),
+      wrote("w8", "\x1bP\x9cx"),
+      wrote("w9", "\x1bXa\x9cb"),
+      wrote("w10", "\x1b]0;t\x1b[1mx\x07"),
+      wrote("w11", "\x1b[2 qx"),
+      wrote("w12", "a\r\r"),
+      wrote("w13", "\t\nx"),
     ],
   });
   const address = await addressOf(helper);
@@ -202,6 +208,12 @@ test("what a ! command wrote is served as a terminal shows it: every escape sequ
     { id: "w5", kind: "output", text: "```\nDownloading 100%\ndone\n```" },
     { id: "w6", kind: "output", text: "```\n100%\n```" },
     { id: "w7", kind: "output", text: "```\n M src/time.js\n?? notes.md\n```" },
+    { id: "w8", kind: "output", text: "```\nx\n```" },
+    { id: "w9", kind: "output", text: "```\nb\n```" },
+    { id: "w10", kind: "output", text: "```\n0;tx\x07\n```" },
+    { id: "w11", kind: "output", text: "```\nx\n```" },
+    { id: "w12", kind: "output", text: "```\na\n```" },
+    { id: "w13", kind: "output", text: "```\nx\n```" },
   ]);
 });
 
@@ -300,7 +312,7 @@ test("the helper process refuses an option it does not know, and starts nothing"
   assert.deepEqual(helper.calls(), []);
 });
 
-test("the helper process refuses a terminal not shaped as herdr's terminal ids, and starts nothing", async () => {
+test("the helper process refuses a terminal not shaped as herdr's terminal ids, and starts nothing; it labels one that is", async () => {
   for (const terminal of ["t0", "t1l", "t7 x", "T7", "sample-host:t7"]) {
     const helper = startHelper({ terminal });
     const { code, stderr } = await helper.exited;
@@ -308,13 +320,19 @@ test("the helper process refuses a terminal not shaped as herdr's terminal ids, 
     assert.equal(stderr, `campfire-helper: --terminal ${JSON.stringify(terminal)} is no herdr terminal id\n`);
     assert.deepEqual(helper.calls(), []);
   }
+  for (const terminal of ["t4k", "t1j", "t21"]) {
+    const helper = startHelper({ terminal });
+    const address = await addressOf(helper);
+    assert.deepEqual(helper.calls(), [`label ${terminal} ${SAVED_CONVERSATION.label}=${address}`]);
+  }
 });
 
 test("the helper process refuses a session file that is no .jsonl file in Claude Code's projects folder, CLAUDE_CONFIG_DIR's or else ~/.claude's, and starts nothing", async () => {
   const home = join(work, "home");
   const refused = [
     { transcript: join(work, "outside.jsonl"), projects: PROJECTS },
-    { transcript: join(PROJECTS, "..", "outside.jsonl"), projects: PROJECTS },
+    { transcript: `${PROJECTS}/../outside.jsonl`, projects: PROJECTS },
+    { transcript: join(CONFIG, "projects-other", "session.jsonl"), projects: PROJECTS },
     { transcript: join(PROJECTS, "sample", "session.txt"), projects: PROJECTS },
     { transcript: join(PROJECTS, "sample", "session.jsonl"), projects: join(home, ".claude", "projects"), more: { HOME: home, CLAUDE_CONFIG_DIR: undefined } },
   ];
