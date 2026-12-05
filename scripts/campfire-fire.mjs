@@ -24,14 +24,20 @@ const HEAT_ROWS = GRID_H - 2;
 const INTENSITY = 0.5;
 const WARM_UP = 20;
 const SEED = 11;
+const DISPOSAL = 2;
+const TRANSPARENT = 1;
 const COLORS = { 1: "#7a2a26", 2: "#c4513f", 3: "#e88a5c", 4: "#f4c282", 5: "#fff1c9", b: "#7d523a", B: "#4e3324" };
 
 function random(seed) {
   let s = seed % 2147483647 || 1;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return s / 2147483647;
+  };
 }
 
-const heatPoint = (h) => (h < 0.12 ? "." : h < 0.26 ? "1" : h < 0.42 ? "2" : h < 0.6 ? "3" : h < 0.8 ? "4" : "5");
+const HEAT_POINTS = [[0.12, "."], [0.26, "1"], [0.42, "2"], [0.6, "3"], [0.8, "4"]];
+const heatPoint = (h) => HEAT_POINTS.find(([below]) => h < below)?.[1] ?? "5";
 
 function stepHeat(heat, r) {
   const centre = (FIRE_W - 1) / 2;
@@ -50,13 +56,14 @@ function stepHeat(heat, r) {
 }
 
 function logs(x) {
-  const top = x === 0 || x === FIRE_W - 1 ? "B" : x === FIRE_W / 2 || x === FIRE_W / 2 - 1 ? "." : "b";
-  const under = x === 0 || x === FIRE_W - 1 ? "." : x === 1 || x === FIRE_W - 2 ? "B" : "b";
+  if (x === 0 || x === FIRE_W - 1) return ["B", "."];
+  const top = x === FIRE_W / 2 || x === FIRE_W / 2 - 1 ? "." : "b";
+  const under = x === 1 || x === FIRE_W - 2 ? "B" : "b";
   return [top, under];
 }
 
 function grid(heat) {
-  const g = Array.from({ length: GRID_H }, () => Array(GRID_W).fill("."));
+  const g = Array.from({ length: GRID_H }, () => new Array(GRID_W).fill("."));
   for (let y = 0; y < HEAT_ROWS; y++) for (let x = 0; x < FIRE_W; x++) g[y][FIRE_X + x] = heatPoint(heat[y][x]);
   for (let x = 0; x < FIRE_W; x++) [g[HEAT_ROWS][FIRE_X + x], g[HEAT_ROWS + 1][FIRE_X + x]] = logs(x);
   return g.map((row) => row.join(""));
@@ -64,17 +71,20 @@ function grid(heat) {
 
 export function fireFrames() {
   const r = random(SEED);
-  const heat = Array.from({ length: HEAT_ROWS }, () => Array(FIRE_W).fill(0));
+  const heat = Array.from({ length: HEAT_ROWS }, () => new Array(FIRE_W).fill(0));
   for (let i = 0; i < WARM_UP; i++) stepHeat(heat, r);
-  return Array.from({ length: FRAMES }, () => (stepHeat(heat, r), grid(heat)));
+  return Array.from({ length: FRAMES }, () => {
+    stepHeat(heat, r);
+    return grid(heat);
+  });
 }
 
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 const word = (n) => [n & 0xff, n >> 8];
 
 // LZW as GIF89a (appendix F) codes it, the code size growing as the table
 // does and starting over with a clear code at 4096 entries.
-function lzw(indices, minSize) {
+export function lzw(indices, minSize) {
   const clear = 1 << minSize;
   const end = clear + 1;
   const out = [];
@@ -137,9 +147,9 @@ export function fireGif(frames = fireFrames()) {
   const height = GRID_H * SCALE;
   const minSize = Math.max(2, tableBits);
   const bytes = [
-    ..."GIF89a".split("").map((c) => c.charCodeAt(0)),
+    ..."GIF89a".split("").map((c) => c.codePointAt(0)),
     ...word(width), ...word(height), 0x80 | 0x70 | (tableBits - 1), 0, 0, ...palette,
-    0x21, 0xff, 11, ..."NETSCAPE2.0".split("").map((c) => c.charCodeAt(0)), 3, 1, 0, 0, 0,
+    0x21, 0xff, 11, ..."NETSCAPE2.0".split("").map((c) => c.codePointAt(0)), 3, 1, 0, 0, 0,
   ];
   for (const g of frames) {
     const pixels = [];
@@ -147,9 +157,11 @@ export function fireGif(frames = fireFrames()) {
       for (let x = 0; x < width; x++) pixels.push(index[g[Math.floor(y / SCALE)][Math.floor(x / SCALE)]] ?? 0);
     }
     // Disposal 2 with index 0 transparent: each frame starts from a clear cell.
-    bytes.push(0x21, 0xf9, 4, (2 << 2) | 1, ...word(FRAME_MS / 10), 0, 0);
-    bytes.push(0x2c, 0, 0, 0, 0, ...word(width), ...word(height), 0);
-    bytes.push(minSize, ...subBlocks(lzw(pixels, minSize)));
+    bytes.push(
+      0x21, 0xf9, 4, (DISPOSAL << 2) | TRANSPARENT, ...word(FRAME_MS / 10), 0, 0,
+      0x2c, 0, 0, 0, 0, ...word(width), ...word(height), 0,
+      minSize, ...subBlocks(lzw(pixels, minSize)),
+    );
   }
   bytes.push(0x3b);
   return Buffer.from(bytes);
