@@ -320,9 +320,10 @@ const isTime = (v) => Number.isFinite(v);
 class Live {
   constructor() {
     this.connected = false;
-    this.state = "idle";
+    this.status = "idle";
     this.turn = null;
     this.kept = [];
+    this.changes = 0;
     this.counts = { thinking: 0, answer: 0 };
     this.lastAt = 0;
   }
@@ -347,6 +348,7 @@ class Live {
 
   keep(block, anchor) {
     block.kept = true;
+    this.changes++;
     this.kept.push({ id: block.id, text: block.text, ms: block.end - block.at, ...anchor });
   }
 
@@ -370,7 +372,7 @@ class Live {
   take(e, rows) {
     if (e?.type === "hello" || e?.type === "state") {
       if (e.type === "hello") this.connected = true;
-      if (STATES.has(e.state)) this.state = e.state;
+      if (STATES.has(e.state)) this.status = e.state;
       return;
     }
     if (!isText(e?.turn) || !isTime(e.at)) return;
@@ -407,13 +409,13 @@ class Live {
     return saved.flatMap((row) => [...kept("before", row.id), row, ...kept("after", row.id)]);
   }
 
-  liveRows() {
-    const blocks = this.turn?.blocks ?? [];
-    return blocks.flatMap((b) => {
+  state() {
+    const rows = (this.turn?.blocks ?? []).flatMap((b) => {
       if (b.kind === "answer") return b.saved ? [] : [{ id: b.id, kind: "answer", text: b.text }];
       if (b.kept) return [];
       return [{ id: b.id, kind: "thinking", text: b.text, ...(b.end === undefined ? {} : { ms: b.end - b.at }) }];
     });
+    return { connected: this.connected, state: this.status, rows };
   }
 }
 
@@ -447,7 +449,7 @@ function eventsOf(body) {
 function serve(transcript, token) {
   const saved = savedRows(transcript);
   const live = new Live();
-  let served = { seen: null, kept: 0, version: 0 };
+  let served = { seen: null, changes: 0, version: 0 };
   // One request at a time: a report and a read of the transcript both change what is served.
   let queue = Promise.resolve();
   const inTurn = (work) => (queue = queue.then(work, work));
@@ -455,9 +457,9 @@ function serve(transcript, token) {
   const conversation = async (asked) => {
     const { rows, seen } = await saved();
     live.settle(rows);
-    if (seen !== served.seen || live.kept.length !== served.kept) served = { seen, kept: live.kept.length, version: served.version + 1 };
-    const state = { connected: live.connected, state: live.state, rows: live.liveRows() };
-    return asked === served.version ? { version: served.version, live: state } : { version: served.version, rows: live.rows(rows), live: state };
+    if (seen !== served.seen || live.changes !== served.changes) served = { seen, changes: live.changes, version: served.version + 1 };
+    const { version } = served;
+    return asked === version ? { version, live: live.state() } : { version, rows: live.rows(rows), live: live.state() };
   };
   const report = async (body) => {
     const events = eventsOf(body);
