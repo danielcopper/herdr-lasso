@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/saved-conversation.ts";
+import { SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/conversation.ts";
 import { HERDR_GLOBALS, catppuccinTheme, copperTheme, deferred, element, fakeCx, fakeHerdr, rowHandlerRefused, settle, virtualList } from "../herdr-host.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));

@@ -1,26 +1,65 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { SAVED_CONVERSATION } from './sequences/saved-conversation'
+import type { Engine as Kit } from 'claude-code/testing'
+import { LIVE_ANSWER, SAVED_CONVERSATION } from './sequences/conversation'
 
 const TRANSCRIPT = '/home/sample-user/.claude/projects/-home-sample-user-Repos-tender/0b6c1f2e.jsonl'
 const SESSION_ENV = { CLAUDE_PID: '4242', CLAUDE_CODE_SESSION_ID: '0b6c1f2e' }
 
 type Spawned = { argv: readonly string[]; env: Readonly<Record<string, string>> | undefined; ended: boolean }
 // How a spawned child goes: `refused`, node does not start; `exits`, it
-// writes `stderr` and ends with `code` (and `signal`); else it runs until ended.
-type Child = { refused?: string; exits?: { stderr: string; code: number | null; signal?: string } }
-type Engine = { spawned: Spawned[]; logged: { text: string; to: string }[]; transcript: { path: string }; settle: () => Promise<void> }
+// writes `stderr` and ends with `code` (and `signal`); else it writes
+// `stdout`, its pieces in turn, and runs until ended.
+type Child = { refused?: string; exits?: { stderr: string; code: number | null; signal?: string }; stdout?: string[] }
+// The test runner's own timer; the engine's types leave it out.
+declare function setTimeout(handler: () => void, ms: number): unknown
 
-// The engine beneath the mod: a session in `variables`' environment, its
-// transcript at `transcript.path`, `hookEnv` answering for the environment
-// of a hook's process, and spawns that go as `child` says.
-function session(on: On, variables: Record<string, string>, child: Child = {}, hookEnv: () => unknown = () => ({ value: SESSION_ENV })): Engine {
+type Posted = { url: string; headers: Record<string, string> | undefined; events: Record<string, unknown>[] }
+type Engine = {
+  spawned: Spawned[]
+  logged: { text: string; to: string }[]
+  transcript: { path: string }
+  posted: Posted[]
+  settle: () => Promise<void>
+}
+
+// The engine beneath the mod: a session in `variables`' environment, idle,
+// its transcript at `transcript.path`, `hookEnv` answering for the
+// environment of a hook's process, spawns that go as `child` says, and the
+// requests the mod sends (`posted`, each answered as `fetched` says). Its
+// clock is the kit's mocked one, or with `time` that time, which the test
+// moves: the kit settles a running child's session only after a second.
+function session(
+  on: On,
+  variables: Record<string, string>,
+  child: Child = {},
+  hookEnv: () => unknown = () => ({ value: SESSION_ENV }),
+  fetched: () => unknown = () => ({ value: { status: 200, ok: true, headers: {}, text: '{}' } }),
+  time?: { now: number },
+): Engine {
   const spawned: Spawned[] = []
   const logged: { text: string; to: string }[] = []
+  const posted: Posted[] = []
   const transcript = { path: TRANSCRIPT }
-  const clock = mock.clock(on)
+  let settle: () => Promise<void>
+  if (time) {
+    on('clock.now', () => ({ value: time.now }) as never)
+    settle = async () => {
+      for (let seen = -1; seen !== posted.length; ) {
+        seen = posted.length
+        await new Promise<void>((resolve) => setTimeout(() => resolve(), 20))
+      }
+    }
+  } else settle = mock.clock(on).settle
   mock.env(on, variables)
-  on('session.info', () => ({ value: { transcriptPath: transcript.path } }) as never)
+  on('session.info', () => ({ value: { transcriptPath: transcript.path, state: { status: 'idle' } } }) as never)
+  on('http.fetch', (_$, e) => {
+    posted.push({ url: e.url, headers: e.init?.headers, events: JSON.parse(String(e.init?.body)).events })
+    return fetched() as never
+  })
+  on('session.state', (_$, e) => ({ status: e.status }))
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
   on('process.hookEnv', () => hookEnv() as never)
   on('ui.log', (_$, e) => (logged.push({ text: e.text, to: e.to }), { value: null }) as never)
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
@@ -35,13 +74,72 @@ function session(on: On, variables: Record<string, string>, child: Child = {}, h
         yield { stream: 'stderr', text: child.exits.stderr }
         return { value: { code: child.exits.code, signal: child.exits.signal ?? null } }
       }
+      for (const text of child.stdout ?? []) yield { stream: 'stdout', text }
       await new Promise<void>((resolve) => next.signal.addEventListener('abort', () => resolve()))
     } finally {
       started.ended = true
     }
     return { value: { code: null, signal: 'SIGTERM' } }
   })
-  return { spawned, logged, transcript, settle: clock.settle }
+  return { spawned, logged, transcript, posted, settle }
+}
+
+// A helper process that names `address` on stdout, the line in two pieces.
+const serving = (address: string): Child => {
+  const line = `campfire-helper: serving ${address}\n`
+  return { stdout: [line.slice(0, 20), line.slice(20)] }
+}
+const reported = (posted: Posted[]): Record<string, unknown>[] => {
+  const events: Record<string, unknown>[] = []
+  for (const e of posted.flatMap((p) => p.events)) {
+    const last = events.at(-1)
+    const same = last && typeof e.text === 'string' && ['type', 'turn', 'step', 'index'].every((k) => last[k] === e[k])
+    if (same) last.text = String(last.text) + String(e.text)
+    else events.push({ ...e })
+  }
+  return events
+}
+
+// The model's responses of LIVE_ANSWER beneath the mod, each chunk at its time.
+function model(on: On, time: { now: number }): void {
+  on('turn.step', async function* (_$, e) {
+    const step = LIVE_ANSWER.steps[e.index]!
+    for (const { at, chunk } of step.chunks) {
+      time.now = at
+      yield chunk as never
+    }
+    return { turnId: e.turnId, index: e.index, ...step.result } as never
+  })
+}
+
+// LIVE_ANSWER's turn, through the mod: the session busy, the turn's start,
+// its steps (each read to its end), its end and the session idle again;
+// gives what each step's stream yielded and returned.
+async function liveTurn($: Kit, engine: Engine, time: { now: number }, agentId?: string): Promise<{ chunks: unknown[]; result: unknown }[]> {
+  const turn = LIVE_ANSWER.turn
+  const agent = agentId === undefined ? {} : { agentId }
+  time.now = LIVE_ANSWER.busyAt
+  await $.session.state({ status: 'busy' })
+  time.now = LIVE_ANSWER.startAt
+  await $.turn.start({ text: 'Und für Minuten?', turnId: turn, ...agent })
+  const steps: { chunks: unknown[]; result: unknown }[] = []
+  for (const index of LIVE_ANSWER.steps.keys()) {
+    const stream = $.turn.step({ turnId: turn, index, model: 'claude-opus-5-5', messageCount: 2, ...agent })
+    const chunks: unknown[] = []
+    for (;;) {
+      const piece = await stream.next()
+      if (piece.done) {
+        steps.push({ chunks, result: piece.value })
+        break
+      }
+      chunks.push(piece.value)
+    }
+  }
+  time.now = LIVE_ANSWER.endAt
+  await $.turn.complete({ answer: '', durationMs: LIVE_ANSWER.endAt - LIVE_ANSWER.startAt, isAborted: false, turnId: turn, reason: 'answer', ...agent } as never)
+  await $.session.state({ status: 'idle' })
+  await engine.settle()
+  return steps
 }
 
 const shown = (logged: Engine['logged']): string[] => logged.filter((l) => l.to === 'transcript').map((l) => l.text)
@@ -229,4 +327,80 @@ test('a new conversation while the helper process for the one before still waits
   release()
   await settle()
   expect(spawned.map((c) => [c.ended, c.argv.at(-1)])).toEqual([[false, NEXT_TRANSCRIPT]])
+})
+
+test("the mod reports a turn as it comes to the helper process that named its address on stdout: the session's state, the turn's start and end, the thinking and the answer's text piece by piece, where a tool call starts and a response stops; the answer streams on unchanged", async ($, on) => {
+  const time = { now: 0 }
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, undefined, time)
+  const { posted, settle } = engine
+  model(on, time)
+  await $.session.start(start)
+  await settle()
+  const steps = await liveTurn($, engine, time)
+  const [url, token] = SAVED_CONVERSATION.address.split('#')
+  expect(posted.length > 0).toBe(true)
+  for (const p of posted) expect([p.url, p.headers]).toEqual([`${url}/live`, { [SAVED_CONVERSATION.tokenHeader]: token }])
+  expect(reported(posted)).toEqual(LIVE_ANSWER.reported)
+  expect(steps).toEqual(LIVE_ANSWER.steps.map((s, index) => ({ chunks: s.chunks.map((c) => c.chunk), result: { turnId: LIVE_ANSWER.turn, index, ...s.result } })))
+})
+
+test("the mod reports nothing of a sub-agent's turns, and their answers stream on unchanged", async ($, on) => {
+  const time = { now: 0 }
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, undefined, time)
+  const { posted, settle } = engine
+  model(on, time)
+  await $.session.start(start)
+  await settle()
+  const steps = await liveTurn($, engine, time, 'agent-1')
+  expect(reported(posted)).toEqual([{ type: 'hello', state: 'idle' }, { type: 'state', state: 'busy' }, { type: 'state', state: 'idle' }])
+  expect(steps.map((s) => s.chunks)).toEqual(LIVE_ANSWER.steps.map((s) => s.chunks.map((c) => c.chunk)))
+})
+
+test('before a helper process names its address the mod reports nothing, and the answer streams on unchanged', async ($, on) => {
+  const time = { now: 0 }
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {}, undefined, undefined, time)
+  const { posted, settle } = engine
+  model(on, time)
+  await $.session.start(start)
+  await settle()
+  const steps = await liveTurn($, engine, time)
+  expect(posted).toEqual([])
+  expect(steps.map((s) => s.chunks)).toEqual(LIVE_ANSWER.steps.map((s) => s.chunks.map((c) => c.chunk)))
+})
+
+test('a report that fails goes to the debug log alone, and the reports after it still go', async ($, on) => {
+  let calls = 0
+  const time = { now: 0 }
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, serving(SAVED_CONVERSATION.address), undefined, () =>
+    ++calls === 1 ? { deny: 'connection refused' } : { value: { status: 200, ok: true, headers: {}, text: '{}' } }, time)
+  const { posted, logged, settle } = engine
+  model(on, time)
+  await $.session.start(start)
+  await settle()
+  await liveTurn($, engine, time)
+  expect(shown(logged)).toEqual([])
+  expect(logged.some((l) => l.to === 'debug' && l.text.includes('connection refused'))).toBe(true)
+  expect(reported(posted.slice(1))).toEqual(LIVE_ANSWER.reported.slice(1))
+})
+
+test('after /clear the reports go to the new helper process alone', async ($, on) => {
+  const OTHER = 'http://127.0.0.1:43124#fedcba9876543210fedcba9876543210'
+  let spawns = 0
+  const time = { now: 0 }
+  const engine = session(on, { HC_TERMINAL_ID: SAVED_CONVERSATION.terminal }, {
+    get stdout() {
+      return serving(++spawns === 1 ? SAVED_CONVERSATION.address : OTHER).stdout
+    },
+  }, undefined, undefined, time)
+  const { posted, settle } = engine
+  model(on, time)
+  await $.session.start(start)
+  await settle()
+  await $.session.end({ reason: 'clear', sessionId: '0b6c1f2e', resume: {} } as never)
+  await $.classic.SessionStart({ source: 'clear', session_id: NEXT_SESSION, transcript_path: NEXT_TRANSCRIPT })
+  await settle()
+  const before = posted.length
+  await liveTurn($, engine, time)
+  expect(posted.slice(before).every((p) => p.url === 'http://127.0.0.1:43124/live')).toBe(true)
+  expect(reported(posted.slice(before))).toEqual(LIVE_ANSWER.reported.slice(1))
 })

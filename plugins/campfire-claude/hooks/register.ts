@@ -1,8 +1,68 @@
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, TurnStepChunk } from 'claude-code'
 
 const helpers = new Set<() => void>()
 let servedTerminal: string | null = null
 let servedTranscript: string | null = null
+
+// What the session does, reported to the helper process that serves it (the
+// helper's header names the events), in order, one report at a time: what
+// comes while one is under way goes in the next, a block's consecutive
+// pieces joined.
+type Report = { type: string; turn?: string; step?: number; index?: number; text?: string; at?: number; state?: string }
+type Helper = { url: string; token: string }
+const SERVING = /^campfire-helper: serving (http:\/\/127\.0\.0\.1:\d{1,5})#([0-9a-f]{32})$/
+const TOKEN_HEADER = 'x-campfire-token'
+let reportTo: Helper | null = null
+let pending: Report[] = []
+let sending = false
+
+const sameBlock = (a: Report | undefined, b: Report): boolean =>
+  a !== undefined && a.type === b.type && a.turn === b.turn && a.step === b.step && a.index === b.index
+
+function report($: EngineInterface, event: Report): void {
+  if (!reportTo) return
+  const last = pending.at(-1)
+  if (event.text !== undefined && sameBlock(last, event)) last!.text += event.text
+  else pending.push(event)
+  void send($)
+}
+
+async function send($: EngineInterface): Promise<void> {
+  if (sending) return
+  sending = true
+  try {
+    while (pending.length && reportTo) {
+      const to = reportTo
+      const events = pending
+      pending = []
+      try {
+        await $.http.fetch(`${to.url}/live`, { method: 'POST', headers: { [TOKEN_HEADER]: to.token }, body: JSON.stringify({ events }) })
+      } catch (e) {
+        $.ui.log(`campfire-claude: report to the helper process failed: ${messageOf(e)}`, { to: 'debug' })
+      }
+    }
+  } finally {
+    sending = false
+  }
+}
+
+async function connect($: EngineInterface, helper: Helper): Promise<void> {
+  reportTo = helper
+  pending = []
+  let state = 'idle'
+  try {
+    state = (await $.session.info()).state?.status ?? state
+  } catch {
+    // The state then counts from the next change.
+  }
+  report($, { type: 'hello', state })
+}
+
+function reportChunk($: EngineInterface, turn: string, step: number, chunk: TurnStepChunk, at: number): void {
+  if (chunk.kind === 'text' || chunk.kind === 'thinking') report($, { type: chunk.kind, turn, step, index: chunk.index, text: chunk.text, at })
+  else if (chunk.kind === 'tool') report($, { type: 'tool', turn, step, index: chunk.index, at })
+  else if (chunk.kind === 'stop') report($, { type: 'stop', turn, step, at })
+}
 
 const lastLine = (text: string): string => text.trim().split('\n').at(-1)?.trim() ?? ''
 function messageOf(e: unknown): string {
@@ -18,6 +78,7 @@ const failedToStart = (step: string, e: unknown): string => `campfire-claude: De
 
 function stopHelpers(): void {
   servedTranscript = null
+  reportTo = null
   for (const stop of helpers) stop()
 }
 
@@ -48,6 +109,8 @@ async function runHelper($: EngineInterface, terminal: string, transcript: strin
   }
   helpers.add(stop)
   let stderr = ''
+  let stdout = ''
+  let own: Helper | null = null
   let ended: { code: number | null; signal: string | null }
   try {
     let env: Record<string, string>
@@ -68,14 +131,26 @@ async function runHelper($: EngineInterface, terminal: string, transcript: strin
         ended = piece.value
         break
       }
-      if (piece.value.stream === 'stderr') stderr = (stderr + piece.value.text).slice(-4096)
-      $.ui.log(piece.value.text, { to: 'debug' })
+      if (piece.value.stream === 'stderr') {
+        stderr = (stderr + piece.value.text).slice(-4096)
+        $.ui.log(piece.value.text, { to: 'debug' })
+        continue
+      }
+      stdout += piece.value.text
+      const lines = stdout.split('\n')
+      stdout = lines.pop() ?? ''
+      for (const line of lines) {
+        const serving = SERVING.exec(line)
+        if (!serving) $.ui.log(line, { to: 'debug' })
+        else if (!stopped) void connect($, (own = { url: serving[1]!, token: serving[2]! }))
+      }
     }
   } catch (e) {
     if (!stopped) $.ui.log(failedToStart('node ausführen', e))
     return
   } finally {
     helpers.delete(stop)
+    if (reportTo === own) reportTo = null
     if (!stopped && servedTranscript === transcript) servedTranscript = null
   }
   if (stopped || ended.code === 0) return
@@ -107,6 +182,33 @@ export const register: Register = (on) => {
 
   on('session.end', (_$, e, next) => {
     stopHelpers()
+    return next(e)
+  })
+
+  on('session.state', ($, e, next) => {
+    report($, { type: 'state', state: e.status })
+    return next(e)
+  })
+
+  // A sub-agent's turns (agentId) are not the conversation's.
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) report($, { type: 'turn', turn: e.turnId, at: await $.clock.now() })
+    return next(e)
+  })
+
+  on('turn.step', async function* ($, e, next) {
+    const stream = next(e)
+    if (e.agentId !== undefined || !reportTo) return yield* stream
+    for (;;) {
+      const piece = await stream.next()
+      if (piece.done) return piece.value
+      reportChunk($, e.turnId, e.index, piece.value, await $.clock.now())
+      yield piece.value
+    }
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) report($, { type: 'end', turn: e.turnId, at: await $.clock.now() })
     return next(e)
   })
 }

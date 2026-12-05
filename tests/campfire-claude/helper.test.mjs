@@ -12,7 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/saved-conversation.ts";
+import { LIVE_ANSWER, SAVED_CONVERSATION } from "../../plugins/campfire-claude/tests/sequences/conversation.ts";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const HELPER = join(repo, "plugins/campfire-claude/helper/campfire-helper.mjs");
@@ -53,12 +53,15 @@ function startHelper({ lines = SAVED_CONVERSATION.session, terminal = SAVED_CONV
   // From Node 25 on, the runner's permission model, which it hands a node it starts by NODE_OPTIONS, bars listening; Claude Code starts the helper without it.
   const child = spawn("env", ["-u", "NODE_OPTIONS", process.execPath, HELPER, ...(args ?? ["--terminal", terminal, "--transcript", transcript])], { env, stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
+  let stdout = "";
   child.stderr.on("data", (d) => (stderr += d));
+  child.stdout.on("data", (d) => (stdout += d));
   const exited = new Promise((done) => child.on("close", (code, signal) => done({ code, signal, stderr })));
   after(() => child.kill("SIGKILL"));
   const calls = () => (existsSync(join(bin, "calls")) ? readFileSync(join(bin, "calls"), "utf8").split("\n").filter(Boolean) : []);
   const label = () => (existsSync(join(bin, "label")) ? readFileSync(join(bin, "label"), "utf8") : null);
-  return { child, exited, calls, label, stderr: () => stderr, setLabel: (value) => writeFileSync(join(bin, "label"), value) };
+  const write = (written) => writeFileSync(transcript, written.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return { child, exited, calls, label, write, stderr: () => stderr, stdout: () => stdout, setLabel: (value) => writeFileSync(join(bin, "label"), value) };
 }
 async function until(what, check, ms = 10000, said = () => "") {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) {
@@ -68,18 +71,21 @@ async function until(what, check, ms = 10000, said = () => "") {
   assert.fail(`timed out waiting for ${what}${said()}`);
 }
 // Through a node of its own, as the chat asks with fetch: from Node 25 on, the runner's permission model bars a test's own connections.
-const FETCH = `const [url, header, token] = process.argv.slice(1);
-fetch(url, { headers: header ? { [header]: token } : {}, signal: AbortSignal.timeout(5000) }).then(
+const FETCH = `const [url, header, token, body] = process.argv.slice(1);
+const sent = body === undefined ? {} : { method: "POST", body };
+fetch(url, { ...sent, headers: header ? { [header]: token } : {}, signal: AbortSignal.timeout(5000) }).then(
   async (r) => process.stdout.write(JSON.stringify({ status: r.status, body: await r.json() })),
   (e) => process.stdout.write(JSON.stringify({ failed: e.cause?.code ?? e.message })),
 );`;
 const tokenOf = (address) => address.split("#")[1];
-function get(address, { path = SAVED_CONVERSATION.path, token = tokenOf(address) } = {}) {
+function get(address, { path = SAVED_CONVERSATION.path, token = tokenOf(address), body } = {}) {
   const url = `${address.split("#")[0]}${path}`;
-  const r = spawnSync("env", ["-u", "NODE_OPTIONS", process.execPath, "-e", FETCH, url, ...(token === null ? [] : [SAVED_CONVERSATION.tokenHeader, token])], { encoding: "utf8" });
+  const header = token === null ? ["", ""] : [SAVED_CONVERSATION.tokenHeader, token];
+  const r = spawnSync("env", ["-u", "NODE_OPTIONS", process.execPath, "-e", FETCH, url, ...header, ...(body === undefined ? [] : [body])], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }
+const report = (address, events, options = {}) => get(address, { path: "/live", body: JSON.stringify({ events }), ...options });
 const addressOf = async (helper) => {
   const address = await until("the helper's label", helper.label, 10000, () => `; the helper said: ${helper.stderr()}`);
   assert.match(address, SAVED_CONVERSATION.addressShape);
@@ -91,6 +97,90 @@ test("the helper process labels its terminal with its address and serves the rec
   const address = await addressOf(helper);
   assert.deepEqual(helper.calls(), [`label ${SAVED_CONVERSATION.terminal} ${SAVED_CONVERSATION.label}=${address}`]);
   assert.deepEqual(get(address), { status: 200, body: SAVED_CONVERSATION.conversation });
+});
+
+test("the helper process names its address on stdout, for the Claude Code mod to report to", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  await until("the address on stdout", () => helper.stdout() === `campfire-helper: serving ${address}\n`, 10000, () => `; stdout: ${helper.stdout()}`);
+});
+
+test("the helper process serves what the Claude Code mod reports as it comes: a thinking while it lasts, then with its length, the answer's text so far and the session's state; once the session file holds the answer, its row with the turn's thinking before it", async () => {
+  const { reported, points, served, session } = LIVE_ANSWER;
+  const helper = startHelper({ lines: session.asked });
+  const address = await addressOf(helper);
+  assert.deepEqual(report(address, reported.slice(0, points.thinking)), { status: 200, body: {} });
+  assert.deepEqual(get(address), { status: 200, body: served.thinking });
+  report(address, reported.slice(points.thinking, points.writing));
+  assert.deepEqual(get(address), { status: 200, body: served.writing });
+  report(address, reported.slice(points.writing));
+  helper.write(session.written);
+  assert.deepEqual(get(address), { status: 200, body: served.written });
+});
+
+test("the reports may come in pieces of any size: each block's text joins across them", async () => {
+  const { reported, served, session } = LIVE_ANSWER;
+  const helper = startHelper({ lines: session.asked });
+  const address = await addressOf(helper);
+  assert.equal(get(address).body.version, 1);
+  const pieces = reported.flatMap((e) => (e.text ? [...e.text].map((ch, i) => ({ ...e, text: ch, at: e.at + i })) : [e]));
+  for (let i = 0; i < pieces.length; i += 5) report(address, pieces.slice(i, i + 5));
+  helper.write(session.written);
+  assert.deepEqual(get(address), { status: 200, body: served.written });
+});
+
+test("asked with the version it serves, the helper process leaves out the rows; asked with another, it serves them", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  const { version, live } = SAVED_CONVERSATION.conversation;
+  assert.deepEqual(get(address, { path: `${SAVED_CONVERSATION.path}?version=${version}` }), { status: 200, body: { version, live } });
+  assert.deepEqual(get(address, { path: `${SAVED_CONVERSATION.path}?version=${version + 1}` }), { status: 200, body: SAVED_CONVERSATION.conversation });
+  assert.deepEqual(get(address, { path: `${SAVED_CONVERSATION.path}?version=x` }), { status: 200, body: SAVED_CONVERSATION.conversation });
+});
+
+test("the helper process reads the session file again once it changes, and serves its rows under a new version", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  assert.equal(get(address).body.version, 1);
+  helper.write([...SAVED_CONVERSATION.session, { ...first, uuid: "u9", parentUuid: "b2", message: { role: "user", content: "Noch eine Frage." } }]);
+  const { version, rows } = get(address).body;
+  assert.equal(version, 2);
+  assert.deepEqual(rows, [...SAVED_CONVERSATION.conversation.rows, { id: "u9", kind: "user", text: "Noch eine Frage." }]);
+  assert.equal(get(address).body.version, 2);
+});
+
+test("a thinking with no answer after it in its turn stands after the row that was last when the turn ended; an answer the session file never holds is dropped when the next turn starts, its thinking kept after the last row", async () => {
+  const { session } = LIVE_ANSWER;
+  const helper = startHelper({ lines: session.asked });
+  const address = await addressOf(helper);
+  const turn = (id, at, more) => [{ type: "turn", turn: id, at }, ...more.map((e) => ({ turn: id, step: 0, ...e }))];
+  report(address, [
+    { type: "hello", state: "busy" },
+    ...turn("t1", 0, [{ type: "thinking", index: 0, text: "Nur ein Werkzeug.", at: 1000 }, { type: "tool", index: 1, at: 2000 }, { type: "end", at: 3000 }]),
+  ]);
+  const thought = { id: "thinking-1", kind: "thinking", text: "Nur ein Werkzeug.", ms: 1000 };
+  assert.deepEqual(get(address).body.rows.slice(-2), [{ id: "u3", kind: "user", text: "Und für Minuten?" }, thought]);
+  report(address, turn("t2", 4000, [{ type: "thinking", index: 0, text: "Dann die Antwort.", at: 5000 }, { type: "text", index: 1, text: "Abgebrochen", at: 7000 }, { type: "end", at: 8000 }]));
+  assert.deepEqual(get(address).body.rows.slice(-2), [{ id: "u3", kind: "user", text: "Und für Minuten?" }, thought]);
+  assert.deepEqual(get(address).body.live.rows, [{ id: "thinking-2", kind: "thinking", text: "Dann die Antwort.", ms: 2000 }, { id: "answer-1", kind: "answer", text: "Abgebrochen" }]);
+  report(address, [{ type: "turn", turn: "t3", at: 9000 }]);
+  const { rows, live } = get(address).body;
+  assert.deepEqual(rows.slice(-3), [{ id: "u3", kind: "user", text: "Und für Minuten?" }, thought, { id: "thinking-2", kind: "thinking", text: "Dann die Antwort.", ms: 2000 }]);
+  assert.deepEqual(live.rows, []);
+});
+
+test("the helper process takes a report only with its token, and only as JSON of events", async () => {
+  const helper = startHelper();
+  const address = await addressOf(helper);
+  const hello = JSON.stringify({ events: [{ type: "hello", state: "busy" }] });
+  assert.deepEqual(get(address, { path: "/live", body: hello, token: null }), { status: 404, body: { error: "not found" } });
+  assert.deepEqual(get(address, { path: "/live", body: hello, token: "0".repeat(32) }), { status: 404, body: { error: "not found" } });
+  assert.deepEqual(get(address, { path: "/live", body: "{" }), { status: 400, body: { error: "no events in the report" } });
+  assert.deepEqual(get(address, { path: "/live", body: '{"events":{}}' }), { status: 400, body: { error: "no events in the report" } });
+  assert.deepEqual(get(address).body.live, SAVED_CONVERSATION.conversation.live);
+  assert.deepEqual(get(address, { path: "/live", body: hello }), { status: 200, body: {} });
+  assert.deepEqual(get(address).body.live, { connected: true, state: "busy", rows: [] });
 });
 
 test("a slash command the person ran is served as its bubble, /<command> <arguments>, without arguments as /<command> alone", async () => {
@@ -233,11 +323,13 @@ test("what a ! command wrote is served in time however long its runs of unended 
   assert.deepEqual(get(address), {
     status: 200,
     body: {
+      version: 1,
       rows: [
         { id: "r1", kind: "output", text: "```\ndone\n```" },
         { id: "r2", kind: "output", text: "```\ndone\n```" },
         { id: "r3", kind: "output", text: `\`\`\`\ndone${blanks}!\n\`\`\`` },
       ],
+      live: SAVED_CONVERSATION.conversation.live,
     },
   });
 });
@@ -265,7 +357,7 @@ test("the helper process serves no row without an id", async () => {
 test("before its session has written a session file, the helper process serves a conversation of no rows", async () => {
   const helper = startHelper({ lines: null });
   const address = await addressOf(helper);
-  assert.deepEqual(get(address), { status: 200, body: { rows: [] } });
+  assert.deepEqual(get(address), { status: 200, body: { version: 1, rows: [], live: SAVED_CONVERSATION.conversation.live } });
 });
 
 test("the helper process ends with its session's process and takes its label off the terminal", async () => {
