@@ -57,7 +57,11 @@ function startHelper({ lines = SAVED_CONVERSATION.session, terminal = SAVED_CONV
   child.stderr.on("data", (d) => (stderr += d));
   child.stdout.on("data", (d) => (stdout += d));
   const exited = new Promise((done) => child.on("close", (code, signal) => done({ code, signal, stderr })));
-  after(() => child.kill("SIGKILL"));
+  // SIGTERM, which the helper ends on: one killed outright writes no coverage.
+  after(async () => {
+    child.kill("SIGTERM");
+    await exited;
+  });
   const calls = () => (existsSync(join(bin, "calls")) ? readFileSync(join(bin, "calls"), "utf8").split("\n").filter(Boolean) : []);
   const label = () => (existsSync(join(bin, "label")) ? readFileSync(join(bin, "label"), "utf8") : null);
   const write = (written) => writeFileSync(transcript, written.map((l) => JSON.stringify(l)).join("\n") + "\n");
