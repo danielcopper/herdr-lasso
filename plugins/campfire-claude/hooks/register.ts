@@ -5,12 +5,20 @@ let servedTerminal: string | null = null
 let servedTranscript: string | null = null
 
 const lastLine = (text: string): string => text.trim().split('\n').at(-1)?.trim() ?? ''
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+function messageOf(e: unknown): string {
+  if (e instanceof Error) return e.message
+  if (typeof e === 'string') return e
+  try {
+    return JSON.stringify(e) ?? typeof e
+  } catch {
+    return typeof e
+  }
+}
 const failedToStart = (step: string, e: unknown): string => `campfire-claude: Der Helper-Prozess startete nicht (${step}): ${messageOf(e)}`
 
 function stopHelpers(): void {
   servedTranscript = null
-  for (const stop of [...helpers]) stop()
+  for (const stop of helpers) stop()
 }
 
 async function transcriptOf($: EngineInterface, given?: string): Promise<string | null> {
@@ -97,7 +105,7 @@ export const register: Register = (on) => {
     return started
   }).catch((_$, e, next) => next(e))
 
-  on('session.end', async (_$, e, next) => {
+  on('session.end', (_$, e, next) => {
     stopHelpers()
     return next(e)
   })
