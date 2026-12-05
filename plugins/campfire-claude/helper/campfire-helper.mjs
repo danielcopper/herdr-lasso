@@ -54,11 +54,87 @@ const hardBreaks = (text) => text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 const SHELL = /^\s*<bash-(?:input|stdout|stderr)>/;
 const SHELL_INPUT = /^\s*<bash-input>([\s\S]*?)<\/bash-input>\s*$/;
 const SHELL_STREAMS = [/<bash-stdout>([\s\S]*?)<\/bash-stdout>/, /<bash-stderr>([\s\S]*?)<\/bash-stderr>/];
-const ESCAPES = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)|\x1b[PX^_](?:[^\x1b\x9c]|\x1b(?!\\))*(?:\x1b\\|\x9c)|\x1b[ -/]*[0-~]/g;
-const OUTER_BLANKS = /^(?:[ \t]*\n)+|\s+$/g;
+const ESC = String.fromCodePoint(0x1b);
+const CSI = String.fromCodePoint(0x9b);
+const ST = String.fromCodePoint(0x9c);
+const BEL = String.fromCodePoint(0x07);
+const STRING_INTRODUCERS = "PX^_";
 
-const shown = (line) => line.replace(/\r+$/, "").split("\r").at(-1);
-const terminalOf = (text) => text.replace(ESCAPES, "").split(/\r?\n/).map(shown).join("\n").replace(OUTER_BLANKS, "");
+const codeIn = (text, i, low, high) => {
+  const code = text.codePointAt(i);
+  return code >= low && code <= high;
+};
+
+function runEnd(text, from, low, high) {
+  let i = from;
+  while (codeIn(text, i, low, high)) i++;
+  return i;
+}
+
+// ECMA-48: parameter bytes 0x30-0x3F, then intermediate bytes 0x20-0x2F, then a final byte 0x40-0x7E.
+function controlSequenceEnd(text, from) {
+  const final = runEnd(text, runEnd(text, from, 0x30, 0x3f), 0x20, 0x2f);
+  return codeIn(text, final, 0x40, 0x7e) ? final + 1 : -1;
+}
+
+function stringEnd(text, from, osc) {
+  for (let i = from; i < text.length; i++) {
+    const char = text[i];
+    if (char === ST || (osc && char === BEL)) return i + 1;
+    if (char === ESC && text[i + 1] === "\\") return i + 2;
+    if (char === ESC && osc) return -1;
+  }
+  return -1;
+}
+
+function sequenceEnd(text, i, lastStringEnd) {
+  if (text[i] === CSI) return controlSequenceEnd(text, i + 1);
+  if (text[i] !== ESC) return -1;
+  const kind = text[i + 1];
+  let end = -1;
+  if (kind === "[") end = controlSequenceEnd(text, i + 2);
+  else if (kind === "]") end = stringEnd(text, i + 2, true);
+  else if (STRING_INTRODUCERS.includes(kind) && lastStringEnd >= i + 2) end = stringEnd(text, i + 2, false);
+  if (end >= 0) return end;
+  const final = runEnd(text, i + 1, 0x20, 0x2f);
+  return codeIn(text, final, 0x30, 0x7e) ? final + 1 : -1;
+}
+
+function withoutEscapes(text) {
+  // A DCS, SOS, PM or APC with no terminator after it is no sequence; found once here, a run of them stays linear.
+  const lastStringEnd = Math.max(text.lastIndexOf(ST), text.lastIndexOf(`${ESC}\\`));
+  let kept = "";
+  let from = 0;
+  let i = 0;
+  while (i < text.length) {
+    const end = sequenceEnd(text, i, lastStringEnd);
+    if (end < 0) {
+      i++;
+    } else {
+      kept += text.slice(from, i);
+      from = end;
+      i = end;
+    }
+  }
+  return kept + text.slice(from);
+}
+
+function withoutOuterBlanks(text) {
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\n") start = i + 1;
+    else if (text[i] !== " " && text[i] !== "\t") break;
+  }
+  return text.slice(start).trimEnd();
+}
+
+function shown(line) {
+  let end = line.length;
+  while (line[end - 1] === "\r") end--;
+  return line.slice(line.lastIndexOf("\r", end - 1) + 1, end);
+}
+
+const terminalOf = (text) => withoutOuterBlanks(withoutEscapes(text).split(/\r?\n/).map(shown).join("\n"));
 
 function codeBlock(text) {
   let longest = 2;

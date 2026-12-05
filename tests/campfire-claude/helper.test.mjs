@@ -202,6 +202,31 @@ test("what a ! command wrote is served as a terminal shows it: every escape sequ
   ]);
 });
 
+test("what a ! command wrote is served in time however long its runs of unended escape sequences, of carriage returns and of blanks", async () => {
+  const [, first] = SAVED_CONVERSATION.session;
+  const { origin: _, promptSource: __, turnOrigin: ___, ...local } = first;
+  const wrote = (uuid, stdout) => ({ ...local, uuid, parentUuid: null, rowSource: "local", promptId: `prompt_${uuid}`, message: { role: "user", content: `<bash-stdout>${stdout}</bash-stdout><bash-stderr></bash-stderr>` } });
+  const blanks = " ".repeat(150000);
+  const helper = startHelper({
+    lines: [
+      wrote("r1", `${"\x1bP".repeat(50000)}done`),
+      wrote("r2", `${"\r".repeat(150000)}done`),
+      wrote("r3", `done${blanks}!`),
+    ],
+  });
+  const address = await addressOf(helper);
+  assert.deepEqual(get(address), {
+    status: 200,
+    body: {
+      rows: [
+        { id: "r1", kind: "output", text: "```\ndone\n```" },
+        { id: "r2", kind: "output", text: "```\ndone\n```" },
+        { id: "r3", kind: "output", text: `\`\`\`\ndone${blanks}!\n\`\`\`` },
+      ],
+    },
+  });
+});
+
 test("the helper process answers nothing on its port without its token in the request's header", async () => {
   const helper = startHelper();
   const address = await addressOf(helper);
