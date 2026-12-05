@@ -698,6 +698,7 @@ export default class Campfire extends View {
     this.late = new Set();
     this.heights = {};
     this.lastHeight = {};
+    this.drawn = {};
     this.reports = {};
     this.reported = 0;
     this.listWidth = 0;
@@ -781,6 +782,7 @@ export default class Campfire extends View {
     this.flipped = new Set();
     this.heights = {};
     this.lastHeight = {};
+    this.drawn = {};
     this.reports = {};
     this.takeRows();
     this.shown = false;
@@ -881,8 +883,7 @@ export default class Campfire extends View {
 
   // herdr reports window pixels: scaling by the given width over the reported
   // one undoes the zoom.
-  measured(row, column, width, size, cx) {
-    const key = this.measureKey(row);
+  measured(row, key, folded, column, width, size, cx) {
     if (column !== this.measuredColumn) return;
     const height = (size.width > 0 ? (size.height * width) / size.width : size.height) - ROW_GAP;
     const last = this.reports[key];
@@ -892,6 +893,7 @@ export default class Campfire extends View {
     if (key in this.heights || agreed || count >= MEASURE_REPORTS) {
       this.heights[key] = height;
       this.lastHeight[row.id] = height;
+      this.drawn[row.id] = { row, folded };
       this.keepAtEnd();
     }
     cx.notify();
@@ -913,15 +915,19 @@ export default class Campfire extends View {
   // herdr-shell materialize.rs SizeObserver (v0.1.20) reports a size only when it changes under the id: a new id asks again.
   measure(row, t, column, width) {
     const key = this.measureKey(row);
+    const folded = this.folded(row);
     const observer = key in this.heights ? "watched" : (this.reports[key]?.round ?? 0);
     return div().id(`measure-${key}`).relative().w(width).flex_none()
-      .child(this.wrap(row, t, "measure"))
+      .child(this.wrap(row, t, "measure", folded))
       .child(div().id(`measure-${key}:${observer}`).absolute().inset_0()
-        .on_size_change((size, cx) => this.measured(row, column, width, size, cx)));
+        .on_size_change((size, cx) => this.measured(row, key, folded, column, width, size, cx)));
   }
 
+  // Until its new height is known a changed row draws as last measured, so text and height change in one frame.
   placed(row, key) {
-    return { row, folded: this.folded(row), size: (this.heights[key] ?? this.lastHeight[row.id] ?? ESTIMATED_HEIGHT) + ROW_GAP };
+    if (key in this.heights) return { row, folded: this.folded(row), size: this.heights[key] + ROW_GAP };
+    const drawn = this.drawn[row.id] ?? { row, folded: this.folded(row) };
+    return { ...drawn, size: (this.lastHeight[row.id] ?? ESTIMATED_HEIGHT) + ROW_GAP };
   }
 
   list(t) {
